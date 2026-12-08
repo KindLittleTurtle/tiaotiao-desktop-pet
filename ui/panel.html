@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>跳跳公主 · 面板</title>
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<link rel="stylesheet" href="style.css" />
+</head>
+<body class="panel-body">
+<div class="card">
+  <div class="head">
+    <div class="title">跳跳公主</div>
+    <div class="sub" id="ver">v1.0.0</div>
+    <div class="x" id="close">✕</div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab on" data-tab="action">动作</div>
+    <div class="tab" data-tab="schedule">日程</div>
+    <div class="tab" data-tab="ai">对话</div>
+    <div class="tab" data-tab="settings">设置</div>
+    <div class="tab" data-tab="about">关于</div>
+  </div>
+
+  <div class="panes">
+    <!-- 动作 -->
+    <div class="pane on" id="pane-action">
+      <div class="hint" style="margin-bottom:8px">点一下，跳跳就演给你看。</div>
+      <div class="grid" id="actionGrid"></div>
+      <div class="row" style="margin-top:10px">
+        <label>缩放</label>
+        <input type="range" id="scaleRange" min="0.75" max="2" step="0.05" value="1" style="flex:1" />
+        <span id="scaleVal" style="width:44px;text-align:right;color:var(--ink-2)">1.00×</span>
+      </div>
+      <div class="row">
+        <label>窗口</label>
+        <button class="btn ghost" id="btnHide">藏起跳跳</button>
+        <button class="btn danger" id="btnQuit">退出</button>
+      </div>
+    </div>
+
+    <!-- 日程 -->
+    <div class="pane" id="pane-schedule">
+      <div class="row"><label>提醒内容</label><input type="text" id="rmText" placeholder="喝水 / 开会 / 该睡了" /></div>
+      <div class="row"><label>时间</label><input type="datetime-local" id="rmAt" /></div>
+      <div class="row"><label>每天重复</label><input type="checkbox" id="rmDaily" style="flex:0 0 auto;width:16px;height:16px" /><span class="hint">勾选后每天同一时间提醒</span></div>
+      <div class="row"><button class="btn" id="rmAdd">添加提醒</button><span class="hint" id="rmTip"></span></div>
+      <div class="sect">已设置</div>
+      <div class="list" id="rmList"></div>
+    </div>
+
+    <!-- AI -->
+    <div class="pane" id="pane-ai">
+      <div class="chat">
+        <div class="msgs" id="msgs">
+          <div class="msg bot">我是跳跳，今天想聊点什么呀？</div>
+        </div>
+        <div class="hint" id="aiHint"></div>
+        <textarea id="aiInput" placeholder="和跳跳说句话…（Enter 发送，Shift+Enter 换行）"></textarea>
+        <div class="row" style="margin:0">
+          <button class="btn" id="aiSend">发送</button>
+          <button class="btn ghost" id="aiClear">清空</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 设置 -->
+    <div class="pane" id="pane-settings">
+      <div class="row"><label>AI 开关</label><input type="checkbox" id="setAiEnabled" style="flex:0 0 auto;width:16px;height:16px" /><span class="hint">关闭后不会联网</span></div>
+      <div class="row"><label>接口地址</label><input type="text" id="setBaseUrl" placeholder="https://api.openai.com/v1" /></div>
+      <div class="row"><label>模型</label><input type="text" id="setModel" placeholder="gpt-4.1-mini" /></div>
+      <div class="row"><label>API Key</label><input type="password" id="setKey" placeholder="sk-…（只存在本机）" autocomplete="off" /></div>
+      <div class="row"><button class="btn ghost" id="btnSaveKey">保存 Key</button><span class="hint" id="keyTip"></span></div>
+      <div class="sect">行为</div>
+      <div class="row"><label>昵称</label><input type="text" id="setNick" placeholder="跳跳" /></div>
+      <div class="row"><label>怎么称呼你</label><input type="text" id="setCall" placeholder="主人" /></div>
+      <div class="row"><label>自动互动</label><input type="checkbox" id="setAuto" style="flex:0 0 auto;width:16px;height:16px" /><span class="hint">每隔一会儿自己玩一下</span></div>
+      <div class="row"><label>窗口置顶</label><input type="checkbox" id="setTop" style="flex:0 0 auto;width:16px;height:16px" /></div>
+      <div class="row"><button class="btn" id="btnSaveAll">保存设置</button><span class="hint" id="saveTip"></span></div>
+    </div>
+
+    <!-- 关于 -->
+    <div class="pane" id="pane-about">
+      <div class="kv">
+        <div class="k">版本</div><div id="aboutVer">1.0.0</div>
+        <div class="k">角色</div><div>跳跳公主（大湾鸡家族）</div>
+        <div class="k">素材</div><div>CC BY-NC-SA 4.0</div>
+        <div class="k">代码</div><div>MIT</div>
+        <div class="k">更新源</div><div id="aboutRepo">-</div>
+      </div>
+      <div class="sect">检查更新</div>
+      <div class="row"><input type="text" id="setRepo" placeholder="owner/repo" /><button class="btn ghost" id="btnSaveRepo">保存</button></div>
+      <div class="row">
+        <button class="btn" id="btnCheck">检查更新</button>
+        <button class="btn ghost" id="btnDownload" disabled>下载并校验</button>
+        <button class="btn ghost" id="btnInstall" disabled>运行安装包</button>
+      </div>
+      <div class="hint" id="updTip">更新包只从 GitHub Releases 下载，下载后会做 SHA256 校验。</div>
+      <div class="sect">说明</div>
+      <div class="hint">构建全部在本地完成（Windows 本机、Linux 在 WSL），本仓库禁用 GitHub Actions；macOS 需在 Mac 上执行 <code>scripts/build-macos.sh</code>。</div>
+    </div>
+  </div>
+</div>
+<script src="panel.js"></script>
+</body>
+</html>
