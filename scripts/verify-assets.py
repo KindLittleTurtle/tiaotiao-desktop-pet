@@ -10,6 +10,13 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+# Windows CI 的默认控制台是 cp1252，直接 print 中文报告会抛 UnicodeEncodeError。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8")
+    except (AttributeError, ValueError):
+        pass
+
 
 def digest(path: Path) -> str:
     value = hashlib.sha256()
