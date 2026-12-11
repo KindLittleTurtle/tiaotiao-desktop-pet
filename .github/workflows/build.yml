@@ -32,11 +32,11 @@ jobs:
             artifact: tiaotiao-windows-x64
           - label: macos-arm64
             os: macos-latest
-            args: --mac dmg zip --arm64 -c.productName=TiaoTiaoPet
+            args: --mac dmg zip --arm64
             artifact: tiaotiao-macos-arm64
           - label: macos-x64
             os: macos-latest
-            args: --mac dmg zip --x64 -c.productName=TiaoTiaoPet
+            args: --mac dmg zip --x64
             artifact: tiaotiao-macos-x64
           - label: linux-x64
             os: ubuntu-latest

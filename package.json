@@ -26,7 +26,7 @@
   },
   "build": {
     "appId": "com.guitong.tiaotiao.electron",
-    "productName": "跳跳公主桌宠",
+    "productName": "TiaoTiaoPet",
     "artifactName": "TiaoTiaoPet-${version}-${os}-${arch}.${ext}",
     "publish": [
       {
@@ -69,7 +69,8 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "license": "build/install-notice.html"
+      "license": "build/install-notice.html",
+      "shortcutName": "跳跳公主桌宠"
     },
     "mac": {
       "category": "public.app-category.entertainment",
@@ -83,9 +84,6 @@
         "CFBundleName": "跳跳公主桌宠"
       }
     },
-    "dmg": {
-      "license": "build/install-notice.html"
-    },
     "linux": {
       "category": "Utility",
       "icon": "build/icon.png",
@@ -93,7 +91,8 @@
       "target": [
         "AppImage",
         "deb"
-      ]
+      ],
+      "executableName": "tiaotiao"
     },
     "electronFuses": {
       "runAsNode": false
