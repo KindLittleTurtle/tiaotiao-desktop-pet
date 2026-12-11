@@ -1,0 +1,29 @@
+# 依赖
+node_modules/
+
+# 构建产物
+dist-electron/
+
+# 派生资源：由 assets/spritesheet.webp 现场生成（npm run assets:build）
+ui/assets/sprites/
+ui/assets/thumbnails.webp
+ui/assets/avatar.webp
+ui/assets/pet.json
+build/icon.png
+build/icon.ico
+build/tray.png
+assets/spritesheet.png
+
+# 本地校验临时文件
+ui/_verify.html
+ui/_verify-*.html
+**/userdata/
+**/_verify.html
+**/_chromeprofile/
+
+# Python
+__pycache__/
+
+# 日志与本地配置
+*.log
+.env

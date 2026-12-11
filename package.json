@@ -2,6 +2,8 @@
   "name": "tiaotiao-desktop-pet",
   "version": "1.0.0",
   "description": "跳跳公主桌面宠物",
+  "author": "KindLittleTurtle <469918991@qq.com>",
+  "homepage": "https://github.com/KindLittleTurtle/tiaotiao-desktop-pet",
   "private": true,
   "main": "runtime/electron/main.js",
   "repository": {
@@ -12,7 +14,7 @@
     "start": "electron . --no-sandbox --enable-logging",
     "test": "node --test scripts/*.test.js",
     "test:ui": "node scripts/verify-ui.mjs",
-    "assets:build": "python ../../tools/split_jump_assets.py && python scripts/build-icons.py",
+    "assets:build": "python tools/split_jump_assets.py && python scripts/build-icons.py",
     "dist:win": "electron-builder --win nsis zip --x64 --publish never",
     "dist:mac": "electron-builder --mac dmg zip --publish never",
     "dist:linux": "electron-builder --linux AppImage deb --publish never",
