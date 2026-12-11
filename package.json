@@ -96,8 +96,7 @@
     },
     "electronFuses": {
       "runAsNode": false
-    },
-    "afterPack": "scripts/mac-adhoc-sign.js"
+    }
   },
   "allowScripts": {
     "electron@37.10.3": true

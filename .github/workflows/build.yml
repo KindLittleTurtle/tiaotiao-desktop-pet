@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       release:
-        description: 构建完成后创建 GitHub Release 并上传安装包
+        description: 构建完成后创建 / 更新 Release 并上传安装包
         type: boolean
         default: false
   push:
@@ -28,19 +28,27 @@ jobs:
         include:
           - label: windows-x64
             os: windows-latest
-            args: --win nsis zip --x64
+            platform: win
+            arch: x64
+            targets: nsis zip
             artifact: tiaotiao-windows-x64
           - label: macos-arm64
             os: macos-latest
-            args: --mac dmg zip --arm64
+            platform: mac
+            arch: arm64
+            targets: dmg zip
             artifact: tiaotiao-macos-arm64
           - label: macos-x64
             os: macos-latest
-            args: --mac dmg zip --x64
+            platform: mac
+            arch: x64
+            targets: dmg zip
             artifact: tiaotiao-macos-x64
           - label: linux-x64
             os: ubuntu-latest
-            args: --linux AppImage deb --x64
+            platform: linux
+            arch: x64
+            targets: AppImage deb
             artifact: tiaotiao-linux-x64
     env:
       # 没有证书就不签名，避免构建因为找不到 identity 直接失败
@@ -76,17 +84,33 @@ jobs:
           npm run assets:build
           python scripts/verify-assets.py
 
-      - name: Package
-        run: npx electron-builder ${{ matrix.args }} --publish never
-
-      - name: Verify macOS ad-hoc signature
-        if: matrix.os == 'macos-latest'
+      # macOS 分两步：先打出 .app，补 ad-hoc 签名，再用 --prepackaged 包成 dmg/zip。
+      # 不能只在构建前签名：electron-builder 会在 afterPack 之后执行 @electron/fuses，
+      # 改写主可执行文件，之前签的名会立刻失效（codesign 报 "code or signature have been modified"）。
+      - name: Package (macOS, ad-hoc signed)
+        if: matrix.platform == 'mac'
         run: |
+          set -euo pipefail
+          npx electron-builder --mac dir --${{ matrix.arch }} --publish never
           APP=$(find dist-electron -maxdepth 2 -name '*.app' -type d | head -1)
           echo "app: $APP"
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          echo "--- signature ---"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E 'Identifier|Signature|CDHash' || true
+          npx electron-builder --mac ${{ matrix.targets }} --${{ matrix.arch }} --prepackaged "$APP" --publish never
+
+      - name: Package (Windows / Linux)
+        if: matrix.platform != 'mac'
+        run: npx electron-builder --${{ matrix.platform }} ${{ matrix.targets }} --${{ matrix.arch }} --publish never
+
+      - name: Verify macOS ad-hoc signature
+        if: matrix.platform == 'mac'
+        run: |
+          set -euo pipefail
+          APP=$(find dist-electron -maxdepth 2 -name '*.app' -type d | head -1)
           test -d "$APP/Contents/_CodeSignature" || { echo "缺少 _CodeSignature"; exit 1; }
           codesign --verify --deep --strict --verbose=2 "$APP"
-          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E 'Identifier|Signature|CDHash' || true
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
