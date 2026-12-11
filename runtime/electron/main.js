@@ -61,7 +61,7 @@ app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
 app.commandLine.appendSwitch('disable-renderer-backgrounding');
 const DEFAULT_SETTINGS = {
   nick: '跳跳公主', user_call: '', user_gender: 'unspecified', scale: 1,
-  always_on_top: true, auto_interact: true, ai_enabled: false,
+  always_on_top: true, auto_interact: true, ai_enabled: true,
   ai_base_url: 'https://api.deepseek.com', ai_model: 'deepseek-flash',
   ai_api_style: 'auto',
   ai_roam: true,
@@ -846,6 +846,7 @@ function command(command, args) {
       contextTokens: args.contextTokens, maxOutputTokens: args.maxOutputTokens,
     }).then((result) => ({ text: result.text, style: result.style }));
     case 'read_local_file': return readLocalFile(args.path);
+    case 'log_client': log(`[renderer] ${String(args.message || '').slice(0, 300)}`); return true;
     case 'get_preferences': return readPreferences();
     case 'organize_preferences': return readPreferences();
     case 'delete_preference': {

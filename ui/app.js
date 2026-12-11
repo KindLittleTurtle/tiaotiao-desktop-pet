@@ -253,6 +253,10 @@ function bindPointer() {
 
   canvas.addEventListener('pointerup', finishPointer);
   canvas.addEventListener('pointercancel', finishPointer);
+  // 焦点丢失时 pointerup 可能永远收不到，留下 pointer 会永久阻止漫游。
+  window.addEventListener('blur', () => {
+    if (pointer && !dragging) { pointer = null; down = null; }
+  });
 
   document.addEventListener('contextmenu', (e) => {
     const target = e.target instanceof Element ? e.target : null;
@@ -361,7 +365,7 @@ function cleanLine(text) {
 // With AI configured, quick reactions are written in character; without a key
 // the fixed lines stay instant and always available.
 async function characterLine(action, fallback) {
-  if (!settings?.ai_enabled || !aiKeyConfigured) return '';
+  if (settings?.ai_enabled === false || !aiKeyConfigured) return '';
   try {
     const message = `这是桌面宠物的即时互动，不是用户发起的聊天。跳跳刚被${action}，她平时活泼、爱撒娇，是跳跳公主。请以她的口吻写一条不超过 20 个字的中文气泡，只输出气泡文字，不要引号、不要解释、不要反问。`;
     const reply = await invoke('ai_chat', {
@@ -374,7 +378,7 @@ async function characterLine(action, fallback) {
 
 function reactBubble(action, lines, ms) {
   const fallback = pick(lines);
-  if (!settings?.ai_enabled || !aiKeyConfigured) {
+  if (settings?.ai_enabled === false || !aiKeyConfigured) {
     bubbleText(fallback, ms);
     return;
   }
@@ -422,10 +426,21 @@ function isInteracting() { return dragging || pointer !== null || document.hidde
 let roamBusy = false;
 let roamTimer = null;
 
+function rlog(message) {
+  invoke('log_client', { message: `roam ${message}` }).catch(() => {});
+}
+
 function scheduleRoam() {
   clearTimeout(roamTimer);
-  if (!settings || settings.hidden || settings.ai_roam === false || !settings.ai_enabled || !aiKeyConfigured) return;
+  if (!settings || settings.hidden || settings.ai_roam === false || settings.ai_enabled === false || !aiKeyConfigured) {
+    rlog(`skip schedule (hidden=${!!settings?.hidden} roam=${settings?.ai_roam} ai=${settings?.ai_enabled} key=${aiKeyConfigured}) 60s 后重试`);
+    // 以前这里直接 return，条件一旦在启动时没满足就再也不会重排；
+    // 改成每分钟复查一次，等 Key 导入 / 设置保存后能自己恢复。
+    roamTimer = setTimeout(scheduleRoam, 60_000);
+    return;
+  }
   const wait = 4 * 60_000 + Math.random() * 5 * 60_000;
+  rlog(`next in ${Math.round(wait / 1000)}s`);
   roamTimer = setTimeout(() => {
     roamOnce().finally(scheduleRoam);
   }, wait);
@@ -434,17 +449,31 @@ function scheduleRoam() {
 function parseRoamPlan(text) {
   const raw = String(text || '').replace(/```[a-z]*/gi, '').trim();
   const match = raw.match(/\{[\s\S]*\}/);
-  if (!match) return null;
+  if (!match) { rlog(`roam parse: 没有 JSON -> ${raw.slice(0, 120)}`); return null; }
   try {
     const plan = JSON.parse(match[0]);
-    const move = ['left', 'right', 'up', 'down', 'none'].includes(plan.move) ? plan.move : 'none';
-    return {
+    const moveAlias = { 左: 'left', 右: 'right', 上: 'up', 下: 'down', 不动: 'none' };
+    const actionAlias = { 跑: 'run', 小跑: 'run', 碎步: 'tiptoe', 小碎步: 'tiptoe', 闪身: 'sidestep', 闪: 'sidestep' };
+    const moveRaw = String(plan.move || 'none').trim().toLowerCase();
+    const actionRaw = String(plan.action || 'run').trim().toLowerCase();
+    const move = ['left', 'right', 'up', 'down', 'none'].includes(moveRaw)
+      ? moveRaw
+      : (moveAlias[moveRaw] || 'none');
+    const action = ['run', 'tiptoe', 'sidestep'].includes(actionRaw)
+      ? actionRaw
+      : (actionAlias[actionRaw] || 'run');
+    const parsed = {
       move,
       distance: Math.max(40, Math.min(240, Math.round(Number(plan.distance) || 120))),
-      action: ['run', 'tiptoe', 'sidestep'].includes(plan.action) ? plan.action : 'run',
+      action,
       say: cleanLine(plan.say).slice(0, 24),
     };
-  } catch (_) { return null; }
+    rlog(`roam plan: move=${parsed.move} action=${parsed.action} distance=${parsed.distance}`);
+    return parsed;
+  } catch (error) {
+    rlog(`roam parse: JSON 失败 -> ${String(error).slice(0, 80)} | ${raw.slice(0, 120)}`);
+    return null;
+  }
 }
 
 async function requestRoamPlan() {
@@ -463,22 +492,32 @@ async function requestRoamPlan() {
 }
 
 async function performRoam(plan) {
-  if (!plan || plan.move === 'none' || !manifest.actions[plan.action]) return false;
+  if (!plan || plan.move === 'none' || !manifest.actions[plan.action]) {
+    rlog(`skip perform (plan=${JSON.stringify(plan)} hasAction=${!!manifest.actions[plan?.action]})`);
+    return false;
+  }
   const direction = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[plan.move];
   if (!direction) return false;
+  rlog(`start ${plan.move} ${plan.action} ${plan.distance}px`);
   // 素材正面朝镜头，往左走时水平镜像，抬脚/侧倾才和方向一致。
   flipX = direction[0] < 0;
   setState(plan.action);
   const steps = 10;
   for (let step = 0; step < steps; step++) {
-    await invoke('window_move', {
-      dx: direction[0] * plan.distance / steps,
-      dy: direction[1] * plan.distance / steps,
-    });
+    try {
+      await invoke('window_move', {
+        dx: direction[0] * plan.distance / steps,
+        dy: direction[1] * plan.distance / steps,
+      });
+    } catch (error) {
+      rlog(`window_move 失败: ${String(error?.message || error).slice(0, 80)}`);
+      break;
+    }
     await new Promise((resolve) => setTimeout(resolve, 45));
   }
   invoke('save_position').catch(() => {});
   if (plan.say) bubbleText(plan.say, 4200);
+  rlog('done');
   setTimeout(() => {
     flipX = false;
     setState('idle');
@@ -487,13 +526,19 @@ async function performRoam(plan) {
 }
 
 async function roamOnce() {
-  if (roamBusy || dragging || pointer !== null) return false;
-  if (!settings || settings.hidden || settings.ai_roam === false || !settings.ai_enabled || !aiKeyConfigured) return false;
+  if (roamBusy) { rlog('skip busy'); return false; }
+  if (dragging) { rlog('skip dragging'); return false; }
+  if (pointer !== null) { rlog('skip pointer held'); return false; }
+  if (!settings || settings.hidden || settings.ai_roam === false || settings.ai_enabled === false || !aiKeyConfigured) {
+    rlog('skip gating');
+    return false;
+  }
   roamBusy = true;
   try {
     const plan = await requestRoamPlan();
     return await performRoam(plan);
-  } catch (_) {
+  } catch (error) {
+    rlog(`roamOnce 异常: ${String(error?.message || error).slice(0, 120)}`);
     return false;
   } finally {
     roamBusy = false;
@@ -518,7 +563,7 @@ function autoLine(name) {
 }
 
 async function generateProactiveLine(action) {
-  if (!settings?.ai_enabled || !aiKeyConfigured) return autoLine(action);
+  if (settings?.ai_enabled === false || !aiKeyConfigured) return autoLine(action);
   try {
     const context = await invoke('get_desktop_context');
     const category = context.category ? `前台软件类别：${context.category}。` : '';
