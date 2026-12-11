@@ -1,0 +1,122 @@
+name: build
+
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: 构建完成后创建 GitHub Release 并上传安装包
+        type: boolean
+        default: false
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: ${{ matrix.label }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - label: windows-x64
+            os: windows-latest
+            args: --win nsis zip --x64
+            artifact: tiaotiao-windows-x64
+          - label: macos-arm64
+            os: macos-latest
+            args: --mac dmg zip --arm64
+            artifact: tiaotiao-macos-arm64
+          - label: macos-x64
+            os: macos-latest
+            args: --mac dmg zip --x64
+            artifact: tiaotiao-macos-x64
+          - label: linux-x64
+            os: ubuntu-latest
+            args: --linux AppImage deb --x64
+            artifact: tiaotiao-linux-x64
+    env:
+      # 没有证书就不签名，避免构建因为找不到 identity 直接失败
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
+      ELECTRON_BUILDER_CACHE: ${{ github.workspace }}/.cache/electron-builder
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Python deps
+        run: python -m pip install --quiet --disable-pip-version-check pillow numpy
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Rebuild derived assets
+        run: |
+          npm run assets:build
+          python scripts/verify-assets.py
+
+      - name: Package
+        run: npx electron-builder ${{ matrix.args }} --publish never
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 14
+          path: |
+            dist-electron/*.exe
+            dist-electron/*.zip
+            dist-electron/*.dmg
+            dist-electron/*.AppImage
+            dist-electron/*.deb
+            dist-electron/*.blockmap
+
+  release:
+    name: publish release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Collect installers
+        run: |
+          mkdir -p release
+          find artifacts -type f \( -name '*.exe' -o -name '*.zip' -o -name '*.dmg' \
+            -o -name '*.AppImage' -o -name '*.deb' -o -name '*.blockmap' \) \
+            -exec cp -v {} release/ \;
+          ls -lh release
+
+      - name: Create release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: 跳跳公主桌宠 ${{ github.ref_name }}
+          draft: false
+          generate_release_notes: true
+          files: release/*
