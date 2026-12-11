@@ -77,7 +77,11 @@
       "target": [
         "dmg",
         "zip"
-      ]
+      ],
+      "extendInfo": {
+        "CFBundleDisplayName": "跳跳公主桌宠",
+        "CFBundleName": "跳跳公主桌宠"
+      }
     },
     "dmg": {
       "license": "build/install-notice.html"
