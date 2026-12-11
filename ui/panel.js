@@ -383,7 +383,7 @@ function fillSettings() {
   $('setCall').value = settings.user_call || '';
   $('setGender').value = settings.user_gender || 'unspecified';
   $('setAuto').checked = settings.auto_interact !== false;
-  $('setProactive').value = String(settings.proactive_minutes || 2);
+  $('setProactive').value = String(settings.proactive_minutes || 8);
   $('setShareContext').checked = settings.share_context === true;
   $('setTop').checked = settings.always_on_top !== false;
   $('setRepo').value = settings.update_repo || '';
@@ -433,7 +433,7 @@ $('btnSaveAll').addEventListener('click', async () => {
       user_call: $('setCall').value.trim(),
       user_gender: $('setGender').value,
       auto_interact: $('setAuto').checked,
-      proactive_minutes: Number($('setProactive').value) || 2,
+      proactive_minutes: Number($('setProactive').value) || 8,
       share_context: $('setShareContext').checked,
       always_on_top: $('setTop').checked,
       download_mirror: $('setMirror').value,

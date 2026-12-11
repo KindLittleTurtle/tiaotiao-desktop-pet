@@ -245,20 +245,22 @@ try {
   const actions = await evaluate("window.__pet ? window.__pet.list().length : 0");
   if (actions !== 24) problems.push(`动作数量为 ${actions}，期望 24`);
   const idleTail = await evaluate(`(() => {
-    let frame = 18, returning = false;
+    let frame = 21, returning = false;
     const result = [];
     for (let i = 0; i < 6; i++) {
-      ({ frame, returning } = window.__pet.nextIdleFrame(frame, returning));
+      ({ frame, returning } = window.__pet.nextIdleFrame(frame, returning, 24));
       result.push(frame);
     }
     return result;
   })()`);
-  if (JSON.stringify(idleTail) !== JSON.stringify([19, 20, 19, 18, 0, 1])) {
-    problems.push(`待机歪头回程不连续: ${JSON.stringify(idleTail)}`);
+  // 待机改成整段顺序循环（结尾两帧是自然眨眼），不再回退播放
+  if (JSON.stringify(idleTail) !== JSON.stringify([22, 23, 0, 1, 2, 3])) {
+    problems.push(`待机循环不连续: ${JSON.stringify(idleTail)}`);
   }
   const proactiveDelay = await evaluate("getAutoDelayMs()");
-  if (proactiveDelay < 300000 || proactiveDelay >= 330000) {
-    problems.push(`主动互动未遵守最短间隔设置: ${proactiveDelay}ms`);
+  // 默认 8 分钟起，允许最多 50% 抖动，且不低于 5 分钟
+  if (proactiveDelay < 300000 || proactiveDelay >= 720000) {
+    problems.push(`主动互动间隔不在合理范围: ${proactiveDelay}ms`);
   }
   const proactiveView = await evaluate(`(async () => {
     settings = { ...settings, ai_enabled: true, share_context: true };

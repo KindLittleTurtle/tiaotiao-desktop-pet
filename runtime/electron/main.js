@@ -69,7 +69,7 @@ const DEFAULT_SETTINGS = {
   ai_context_tokens: 32768, ai_max_output_tokens: 512,
   ai_supports_images: true, ai_supports_reasoning: true, ai_reasoning_effort: 'high',
   update_repo: 'KindLittleTurtle/tiaotiao-desktop-pet', download_mirror: 'auto',
-  proactive_minutes: 2, share_context: false, x: null, y: null,
+  proactive_minutes: 8, share_context: false, x: null, y: null,
   pet_link_enabled: false, pet_link_name: '',
   web_search_enabled: false,
 };
@@ -840,7 +840,7 @@ async function command(command, args) {
     case 'save_settings':
       settings = { ...settings, ...(args.settings || {}) };
       settings.scale = clampScale(settings.scale);
-      settings.proactive_minutes = Math.max(1, Math.min(30, Number(settings.proactive_minutes) || 2));
+      settings.proactive_minutes = Math.max(5, Math.min(30, Number(settings.proactive_minutes) || 8));
       persistSettings(); settingsChanged(); return { ...settings };
     case 'has_api_key': return Boolean(apiKey);
     case 'get_preferences':

@@ -34,7 +34,7 @@ function payload() {
     ai_reasoning_effort: $('reasoningEffort').value,
     nick: '跳跳公主',
     auto_interact: $('proactive').checked,
-    proactive_minutes: Number($('proactiveMinutes').value) || 2,
+    proactive_minutes: Number($('proactiveMinutes').value) || 8,
     ai_roam: $('roam').checked,
     share_context: $('shareContext').checked,
     web_search_enabled: $('webSearch').checked,
@@ -136,7 +136,7 @@ async function load() {
   $('userGender').value = settings.user_gender || 'unspecified';
   $('enabled').checked = settings.ai_enabled !== false;
   $('proactive').checked = settings.auto_interact !== false;
-  $('proactiveMinutes').value = String(settings.proactive_minutes || 2);
+  $('proactiveMinutes').value = String(settings.proactive_minutes || 8);
   $('roam').checked = settings.ai_roam !== false;
   $('webSearch').checked = settings.web_search_enabled === true;
   $('shareContext').checked = settings.share_context === true;

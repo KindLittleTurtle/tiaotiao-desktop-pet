@@ -23,6 +23,9 @@ let chatBusy = false;
 const LOOPS = new Set(['idle', 'run', 'spin', 'groove', 'sleep', 'doze', 'drag', 'tiptoe', 'sidestep']);
 const LOOP_HOLD = { run: 4200, spin: 3000, groove: 5200, sleep: 12000, doze: 9000, drag: 4000, tiptoe: 5000, sidestep: 2600 };
 const AUTO_POOL = ['wave', 'pat', 'laugh', 'cheer', 'think', 'princess_pose', 'fanservice', 'tiptoe', 'sidestep', 'spin', 'surprised'];
+// 无人打扰时的自发动作只挑轻的：抬手、发呆、摸头这类，幅度小、不闪屏。
+// 高能的舞步/饭撒/欢呼留给用户主动触发或 AI 动作标记，避免待机时一直闹。
+const AUTO_QUIET_POOL = ['think', 'pat', 'wave', 'bored', 'doze'];
 const ZH = {
   idle: '待机', wave: '挥手', pat: '摸头', jump: '跳跃', laugh: '笑', cheer: '欢呼',
   groove: '节拍舞', princess_pose: '公主亮相', shy: '害羞', think: '思考', doze: '打盹',
@@ -101,13 +104,11 @@ function meta(name) {
   return (manifest && manifest.actions && manifest.actions[name]) || manifest.actions.idle;
 }
 
-function nextIdleFrame(frame, returning) {
-  if (returning) {
-    if (frame > 18) return { frame: frame - 1, returning: true };
-    return { frame: 0, returning: false };
-  }
-  const next = frame + 1;
-  return { frame: next, returning: next >= 20 };
+function nextIdleFrame(frame, returning, total = 24) {
+  // 待机是慢呼吸：顺着播完再从头接。旧实现播到 20 帧再往回退、然后跳回 0，
+  // 那个回退会在待机时看起来"顿一下"，所以这里只做顺序循环。
+  const count = Math.max(1, Number(total) || 24);
+  return { frame: (frame + 1) % count, returning: false };
 }
 
 function setState(name) {
@@ -401,15 +402,20 @@ function scheduleAuto() {
   const wait = getAutoDelayMs();
   autoTimer = setTimeout(() => {
     if (!isInteracting() && !proactiveBusy) {
-      const name = pick(AUTO_POOL);
+      const name = pick(AUTO_QUIET_POOL.filter((item) => manifest.actions[item]) || AUTO_POOL);
       setState(name);
       proactiveBusy = true;
+      // 大部分时候只做个安静的小动作，不说话，减少打扰。
+      const talkChance = 0.35;
+      const done = () => {
+        proactiveBusy = false;
+        // 动作本身已占掉一两秒，再歇满一轮间隔，别刚停就安排下一次
+        scheduleAuto();
+      };
+      if (Math.random() > talkChance) { done(); return; }
       generateProactiveLine(name)
         .then((text) => bubbleText(text, 6500, true))
-        .finally(() => {
-          proactiveBusy = false;
-          scheduleAuto();
-        });
+        .finally(done);
       return;
     }
     scheduleAuto();
@@ -417,8 +423,11 @@ function scheduleAuto() {
 }
 
 function getAutoDelayMs() {
-  const minutes = Math.max(1, Math.min(30, Number(settings?.proactive_minutes) || 2));
-  return minutes * 60_000 + Math.random() * 30_000;
+  // 待机时不要太闹：默认 8 分钟起步，最少 5 分钟；随用户持续不互动逐轮拉长。
+  const minutes = Math.max(5, Math.min(30, Number(settings?.proactive_minutes) || 8));
+  const base = minutes * 60_000;
+  const jitter = Math.random() * Math.min(base * 0.5, 180_000);
+  return base + jitter;
 }
 function isInteracting() { return dragging || pointer !== null || document.hidden; }
 

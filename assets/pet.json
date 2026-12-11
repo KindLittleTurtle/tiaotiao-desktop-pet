@@ -52,7 +52,7 @@
     "idle": {
       "row": 9,
       "frames": 24,
-      "durationMs": 3600
+      "durationMs": 5200
     },
     "jump": {
       "row": 10,
