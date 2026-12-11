@@ -34,6 +34,7 @@ window.__TAURI__ = {
     if (command === 'get_settings') return {
       nick: '跳跳公主', user_call: '', user_gender: 'female', scale: 1,
       always_on_top: true, auto_interact: false, proactive_minutes: 5, ai_enabled: false,
+      web_search_enabled: true,
       ai_base_url: 'https://api.deepseek.com', ai_model: 'deepseek-flash',
       ai_api_style: 'auto',
       ai_roam: true,
@@ -359,6 +360,7 @@ try {
   }
   const settingsView = await evaluate(`({
     gender: document.getElementById('setGender')?.value,
+    webSearch: document.getElementById('setWebSearch')?.checked,
     mirror: document.getElementById('setMirror')?.value,
     aiHint: document.getElementById('aiHint')?.textContent,
     contextTokens: document.getElementById('setContextTokens')?.value,
@@ -373,6 +375,7 @@ try {
     themeAccent: getComputedStyle(document.documentElement).getPropertyValue('--blue').trim(),
     actionPaneControls: document.querySelectorAll('#pane-action #scaleRange, #pane-action #btnQuit').length,
     settingsPaneControls: document.querySelectorAll('#pane-settings #scaleRange, #pane-settings #btnQuit').length,
+    initialTab: document.getElementById('pane-action')?.classList.contains('on'),
     actionContextMenuPrevented: (() => {
       const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
       document.querySelector('#actionGrid .act')?.dispatchEvent(event);
@@ -380,6 +383,7 @@ try {
     })()
   })`);
   if (settingsView.gender !== "female") problems.push(`用户性别设置未回填: ${settingsView.gender}`);
+  if (settingsView.webSearch !== true) problems.push("设置页未回填联网搜索开关");
   if (settingsView.mirror !== "auto") problems.push(`下载镜像设置未回填: ${settingsView.mirror}`);
   if (!settingsView.aiHint?.includes("AI 生成")) problems.push("聊天页缺少 AI 生成说明");
   if (settingsView.contextTokens !== "32K") problems.push("AI 上下文长度未按 K 单位回填");
@@ -394,6 +398,16 @@ try {
   if (settingsView.actionPaneControls !== 0) problems.push("动作画廊里仍混有设置项");
   if (settingsView.settingsPaneControls !== 2) problems.push(`设置页缺少窗口设置项: ${settingsView.settingsPaneControls}`);
   if (!settingsView.actionContextMenuPrevented) problems.push("动作控制台仍显示浏览器默认右键菜单");
+  if (settingsView.initialTab !== true) problems.push("面板默认未停在动作页");
+  await evaluate("window.__eventHandlers['panel-tab']?.({ event: 'panel-tab', payload: 'settings' })");
+  await sleep(150);
+  const tabState = await evaluate(`({
+    settingsOn: document.getElementById('pane-settings')?.classList.contains('on'),
+    actionOn: document.getElementById('pane-action')?.classList.contains('on')
+  })`);
+  if (!tabState.settingsOn || tabState.actionOn) problems.push(`panel-tab 事件未切换面板标签: ${JSON.stringify(tabState)}`);
+  await evaluate("window.__eventHandlers['panel-tab']?.({ event: 'panel-tab', payload: 'action' })");
+  await sleep(100);
   const tokenUnits = await evaluate(`({
     oneM: parseTokenCount('1M'),
     mib: parseTokenCount('1.5m'),
@@ -405,6 +419,17 @@ try {
   }
   if (settingsView.actionCards !== 24) problems.push(`动作画廊数量为 ${settingsView.actionCards}，期望 24`);
   if (settingsView.filters !== 5) problems.push(`动作筛选数量为 ${settingsView.filters}，期望 5`);
+  await evaluate(`(() => {
+    document.getElementById('setWebSearch').checked = false;
+    document.getElementById('btnSaveAll').click();
+  })()`);
+  await sleep(200);
+  const savedSettings = await evaluate(
+    "window.__calls.filter((call) => call.command === 'save_settings').at(-1)?.args?.settings || null"
+  );
+  if (!savedSettings || !("web_search_enabled" in savedSettings) || savedSettings.web_search_enabled !== false) {
+    problems.push(`设置页保存时未带上联网搜索开关: ${JSON.stringify(savedSettings?.web_search_enabled)}`);
+  }
   await evaluate("window.__calls.length = 0");
   const clickedActions = await evaluate(`(() => {
     const buttons = [...document.querySelectorAll('#actionGrid .act')];

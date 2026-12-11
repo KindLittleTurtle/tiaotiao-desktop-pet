@@ -94,7 +94,13 @@ async function boot() {
   refreshKeyTip();
   refreshAiHint();
   loadReminders();
-  setTab(qs.get('kind') || 'action');
+  await listen('panel-tab', (event) => setTab(String(event.payload || 'action')));
+  let initialTab = qs.get('kind') || 'action';
+  try {
+    const pendingTab = await invoke('take_panel_tab');
+    if (pendingTab) initialTab = String(pendingTab);
+  } catch (_) {}
+  setTab(initialTab);
   await listen('chat-topic', (event) => {
     setTab('ai');
     const topic = String(event.payload || '').trim().slice(0, 2000);
@@ -365,6 +371,7 @@ async function sendChat() {
 function fillSettings() {
   if (!settings) return;
   $('setAiEnabled').checked = settings.ai_enabled !== false;
+  $('setWebSearch').checked = settings.web_search_enabled === true;
   $('setBaseUrl').value = settings.ai_base_url || '';
   $('setModel').value = settings.ai_model || '';
   $('setContextTokens').value = formatTokenCount(settings.ai_context_tokens || 32768);
@@ -422,6 +429,7 @@ $('btnSaveAll').addEventListener('click', async () => {
   try {
     await saveSettings({
       ai_enabled: $('setAiEnabled').checked,
+      web_search_enabled: $('setWebSearch').checked,
       ai_base_url: $('setBaseUrl').value.trim(),
       ai_model: $('setModel').value.trim(),
       ai_context_tokens: parseTokenCount($('setContextTokens').value, 32768),

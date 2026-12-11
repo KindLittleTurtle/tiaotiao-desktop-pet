@@ -95,6 +95,7 @@ let lastAiActionAt = 0;
 let characterDoc = '';
 let characterBrief = '';
 let pendingChatTopic = '';
+let pendingPanelTab = '';
 let singleInstanceBlocked = false;
 const windows = new Map();
 
@@ -511,7 +512,10 @@ function openPanel(tab = 'action') {
   positionWindowNearCursor(win, 470, 720);
   win.show();
   win.focus();
-  sendEvent('panel-tab', tab, 'panel');
+  // A freshly created window has not registered its listeners yet, so the tab
+  // waits in the main process and the renderer takes it on boot.
+  if (win.webContents.isLoading()) pendingPanelTab = tab;
+  else sendEvent('panel-tab', tab, 'panel');
   return win;
 }
 
@@ -527,6 +531,7 @@ function positionWindowNearCursor(win, width, height) {
 }
 
 function openUtility(kind, topic) {
+  if (kind === 'panel' || kind === 'action') { openPanel('action'); return true; }
   const config = {
     chat: ['chat', 'chat.html', 560, 720],
     'ai-settings': ['ai-settings', 'ai-settings.html', 520, 760],
@@ -558,7 +563,6 @@ function utilityFromArgv(argv) {
 
 function openRequestedUtility(kind) {
   if (!kind) return false;
-  if (kind === 'panel' || kind === 'action') { openPanel('action'); return true; }
   return openUtility(kind);
 }
 
@@ -1007,6 +1011,11 @@ async function command(command, args) {
       const topic = pendingChatTopic;
       pendingChatTopic = '';
       return topic;
+    }
+    case 'take_panel_tab': {
+      const tab = pendingPanelTab;
+      pendingPanelTab = '';
+      return tab;
     }
     case 'open_utility': return openUtility(args.kind, args.topic);
     case 'check_update': return checkUpdate();
