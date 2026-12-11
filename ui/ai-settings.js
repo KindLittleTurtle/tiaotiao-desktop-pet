@@ -37,6 +37,7 @@ function payload() {
     proactive_minutes: Number($('proactiveMinutes').value) || 2,
     ai_roam: $('roam').checked,
     share_context: $('shareContext').checked,
+    web_search_enabled: $('webSearch').checked,
   };
 }
 
@@ -137,6 +138,7 @@ async function load() {
   $('proactive').checked = settings.auto_interact !== false;
   $('proactiveMinutes').value = String(settings.proactive_minutes || 2);
   $('roam').checked = settings.ai_roam !== false;
+  $('webSearch').checked = settings.web_search_enabled === true;
   $('shareContext').checked = settings.share_context === true;
   showModelHint();
   showBudgetHint();
@@ -163,6 +165,18 @@ $('clearPreferences').addEventListener('click', async () => {
   } catch (error) { $('preferenceStatus').textContent = String(error); }
 });
 listen('preferences-changed', loadPreferences);
+$('testWebSearch').addEventListener('click', async () => {
+  const status = $('webSearchStatus');
+  status.textContent = '正在检测模型是否接受搜索工具…';
+  try {
+    const result = await invoke('test_web_search', {});
+    status.textContent = result.supported
+      ? `支持联网搜索（${result.style} 接口）`
+      : '未能确认';
+  } catch (error) {
+    status.textContent = error?.message || String(error);
+  }
+});
 $('close').addEventListener('click', () => window.__TAURI__.window.getCurrentWindow().hide());
 $('save').addEventListener('click', async () => {
   const typedKey = $('apiKey').value.trim();

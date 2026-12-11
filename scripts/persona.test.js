@@ -78,3 +78,55 @@ test('proactive bubbles still honour the nickname', () => {
   });
   assert.match(text, /小鱼/);
 });
+
+test('group chat carries the roster and forbids speaking for others', () => {
+  const text = buildInstructions({
+    purpose: 'group', contextTokens: 32768, maxOutputTokens: 512,
+    characterDoc: '角色设定',
+    peers: [{ name: '云朵' }, { name: '大盘' }],
+  });
+  assert.match(text, /多方群聊/);
+  assert.match(text, /云朵、大盘/);
+  assert.match(text, /不要替别的桌宠发言/);
+  // 群聊也要带完整角色设定，不能退化成精简版
+  assert.match(text, /角色设定/);
+});
+
+test('group chat works without peers listed', () => {
+  const text = buildInstructions({
+    purpose: 'group', contextTokens: 32768, maxOutputTokens: 512,
+    characterBrief: '精简',
+  });
+  assert.match(text, /多方群聊/);
+  assert.match(text, /其它桌宠/);
+});
+
+test('single chat does not get group instructions', () => {
+  const text = buildInstructions({
+    purpose: 'chat', contextTokens: 32768, maxOutputTokens: 512,
+    characterDoc: '角色设定', peers: [{ name: '云朵' }],
+  });
+  assert.doesNotMatch(text, /多方群聊/);
+});
+
+test('search rule only appears when web search is on', () => {
+  const off = buildInstructions({
+    purpose: 'chat', contextTokens: 32768, maxOutputTokens: 512, characterDoc: '角色设定',
+  });
+  assert.doesNotMatch(off, /联网搜索/);
+  const on = buildInstructions({
+    purpose: 'chat', contextTokens: 32768, maxOutputTokens: 512, characterDoc: '角色设定', webSearch: true,
+  });
+  assert.match(on, /你可以使用自己的联网搜索工具/);
+  assert.match(on, /这个跳跳不太确定/);
+  // 不再让模型输出 [search:] 标记，搜索由模型自己完成
+  assert.doesNotMatch(on, /\[search:/);
+});
+
+test('proactive bubbles never get search instructions', () => {
+  const text = buildInstructions({
+    purpose: 'proactive', contextTokens: 32768, maxOutputTokens: 512,
+    characterBrief: '精简', webSearch: true,
+  });
+  assert.doesNotMatch(text, /联网搜索/);
+});

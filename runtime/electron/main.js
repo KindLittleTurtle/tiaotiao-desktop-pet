@@ -28,6 +28,7 @@ const { ScheduleService } = require('./schedule-service');
 const { outputTextFromResponse, parseActionTag } = require('./ai-response');
 const { buildInstructions } = require('./persona');
 const { normalizeUserPath } = require('./paths');
+const { PetLink } = require('./pet-link');
 const {
   emptyStore: emptyPreferenceStore,
   load: loadPreferences,
@@ -69,6 +70,8 @@ const DEFAULT_SETTINGS = {
   ai_supports_images: true, ai_supports_reasoning: true, ai_reasoning_effort: 'high',
   update_repo: 'KindLittleTurtle/tiaotiao-desktop-pet', download_mirror: 'auto',
   proactive_minutes: 2, share_context: false, x: null, y: null,
+  pet_link_enabled: false, pet_link_name: '',
+  web_search_enabled: false,
 };
 const ALLOWED_ACTIONS = new Set([
   'idle', 'wave', 'pat', 'jump', 'double_hop', 'laugh', 'cheer', 'groove',
@@ -195,7 +198,34 @@ function savePosition() {
   persistSettings();
 }
 
-function persistSettings() { writeJson('settings.json', settings); }
+function persistSettings() {
+  writeJson('settings.json', settings);
+  syncPetLink();
+}
+
+// ── 桌宠之间的本地链路（预留）──
+let petLink = null;
+
+function syncPetLink() {
+  const enabled = settings.pet_link_enabled === true;
+  if (!enabled) {
+    if (petLink) { petLink.stop(); petLink = null; }
+    return;
+  }
+  if (!petLink) {
+    petLink = new PetLink({ name: settings.pet_link_name || settings.nick || 'TiaoTiaoPet' });
+    petLink.on('message', (envelope) => {
+      log(`petlink message from=${envelope.from.slice(0, 8)} kind=${envelope.kind} text=${String(envelope.text || '').slice(0, 60)}`);
+      sendEvent('petlink-message', envelope);
+    });
+    petLink.on('peers', (peers) => sendEvent('petlink-peers', peers));
+    petLink.on('error', (error) => log('petlink error', error));
+    petLink.start();
+    log(`petlink started role=${petLink.role} port=${petLink.port}`);
+  } else if (settings.pet_link_name) {
+    petLink.setName(settings.pet_link_name);
+  }
+}
 
 function createWindow(label, file, options) {
   const { width, height, pet = false, skipTaskbar, alwaysOnTop, transparent } = options;
@@ -576,6 +606,7 @@ function hideSpeech() {
 
 function quitApp() {
   quitting = true;
+  try { petLink?.stop(); } catch (_) {}
   app.quit();
 }
 
@@ -584,6 +615,12 @@ function loadApiKey() {
     const encrypted = fs.readFileSync(path.join(userDataDir, 'secret.bin'));
     if (safeStorage.isEncryptionAvailable()) apiKey = safeStorage.decryptString(encrypted);
   } catch { apiKey = ''; }
+}
+
+// 联网搜索只走模型自己带的搜索工具；本机不做代查，也不额外保存搜索服务商
+// 的 Key。模型或网关不支持搜索时，这轮就按普通对话作答。
+function webSearchEnabled(purpose) {
+  return settings.web_search_enabled === true && (purpose === 'chat' || purpose === 'group');
 }
 
 // The previous Tauri build kept its key in plain text; adopt it once so an
@@ -669,15 +706,21 @@ async function requestAi(messages, purpose, overrides = {}) {
     preferences: purpose === 'chat' ? preferencePromptItems(preferenceStore) : [],
     userCall: settings.user_call || '',
     userGender: settings.user_gender || 'unspecified',
+    peers: petLink ? petLink.status.peers : [],
+    webSearch: settings.web_search_enabled === true,
   });
   const effort = purpose === 'chat' ? (settings.ai_reasoning_effort || 'high') : 'none';
   const useReasoning = settings.ai_supports_reasoning && effort !== 'none';
-  const call = async (style) => {
+  const useSearchTool = webSearchEnabled(purpose);
+  const call = async (style, withTools = useSearchTool) => {
+    // OpenAI 系 Responses 用 web_search，部分兼容网关只认 web_search_preview。
+    const tools = withTools && style === 'responses' ? [{ type: 'web_search' }] : undefined;
     const body = style === 'responses'
       ? {
-          model, instructions, input: buildInput(messages), max_output_tokens: output,
-          ...(useReasoning ? { reasoning: { effort } } : {}),
-        }
+        model, instructions, input: buildInput(messages), max_output_tokens: output,
+        ...(useReasoning ? { reasoning: { effort } } : {}),
+        ...(tools ? { tools, tool_choice: 'auto' } : {}),
+      }
       : { model, messages: buildChatMessages(messages, instructions), max_tokens: output };
     const response = await fetch(style === 'responses' ? responseEndpoint(base) : chatEndpoint(base), {
       method: 'POST',
@@ -693,8 +736,14 @@ async function requestAi(messages, purpose, overrides = {}) {
     : configuredStyle === 'responses' ? 'responses'
     : /\/chat\/completions$/i.test(base) ? 'chat'
     : 'responses';
-  log(`AI request style=${style} purpose=${purpose} model=${model} persona=${instructions.length}`);
+  log(`AI request style=${style} purpose=${purpose} model=${model} persona=${instructions.length} search=${useSearchTool ? 'builtin' : 'off'}`);
   let result = await call(style);
+  // 模型或网关不认识搜索工具时直接放弃联网，退回普通对话——本机不做代查。
+  if (useSearchTool && (result.response.status === 400 || result.response.status === 422)) {
+    const detail = cleanText(result.json.error?.message || '').slice(0, 80);
+    log(`AI web search unsupported by model/gateway; continuing without it ${detail}`);
+    result = await call(style, false);
+  }
   // In auto mode, OpenAI-compatible gateways often only expose chat completions.
   if (style === 'responses' && configuredStyle === 'auto' && (result.response.status === 404 || result.response.status === 405)) {
     log('AI responses endpoint unavailable; falling back to chat completions');
@@ -703,6 +752,7 @@ async function requestAi(messages, purpose, overrides = {}) {
   if (!result.response.ok) throw new Error(cleanText(result.json.error?.message || `API 请求失败：HTTP ${result.response.status}`));
   const rawText = outputTextFromResponse(result.json);
   if (!rawText) throw new Error('AI 没有返回可显示的文字');
+
   const parsed = parseActionTag(rawText, ALLOWED_ACTIONS);
   let text = parsed.text;
   let remembered = [];
@@ -782,7 +832,7 @@ function setScale(value) {
   return settings.scale;
 }
 
-function command(command, args) {
+async function command(command, args) {
   log('IPC', command);
   switch (command) {
     case 'pet_manifest': return manifest;
@@ -847,6 +897,56 @@ function command(command, args) {
     }).then((result) => ({ text: result.text, style: result.style }));
     case 'read_local_file': return readLocalFile(args.path);
     case 'log_client': log(`[renderer] ${String(args.message || '').slice(0, 300)}`); return true;
+    case 'petlink_status': return { enabled: settings.pet_link_enabled === true, ...(petLink ? petLink.status : { running: false, peers: [] }) };
+    case 'petlink_send': {
+      if (!petLink) throw new Error('桌宠互聊未开启');
+      return petLink.send({
+        to: args.to || '*',
+        kind: args.kind || 'say',
+        text: args.text,
+        action: args.action,
+        replyTo: args.replyTo,
+      });
+    }
+    case 'petlink_peers': return petLink ? petLink.status.peers : [];
+    case 'test_web_search': {
+      // 只探测「模型是否接受搜索工具」：带 tools 发一句最小请求，
+      // 400/422 说明不支持，直接告诉用户，不做本地代查。
+      if (!apiKey) throw new Error('请先在 AI 设置中保存 API Key');
+      const probeBase = String(settings.ai_base_url || DEFAULT_SETTINGS.ai_base_url).replace(/\/+$/, '');
+      const probeStyle = /\/chat\/completions$/i.test(probeBase) ? 'chat'
+        : (settings.ai_api_style === 'chat' ? 'chat' : 'responses');
+      if (probeStyle !== 'responses') {
+        throw new Error('模型自带联网需要 Responses 接口；Chat Completions 请先在服务商侧开启联网');
+      }
+      const response = await fetch(responseEndpoint(probeBase), {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          model: settings.ai_model,
+          instructions: '只回复：ok',
+          input: [{ role: 'user', content: [{ type: 'input_text', text: 'ping' }] }],
+          max_output_tokens: 16,
+          tools: [{ type: 'web_search' }],
+          tool_choice: 'auto',
+        }),
+        signal: AbortSignal.timeout(30_000),
+      });
+      if (response.status === 400 || response.status === 422) {
+        const detail = await response.text().catch(() => '');
+        throw new Error(`当前模型/网关不支持联网搜索：${cleanText(detail).slice(0, 120)}`);
+      }
+      if (!response.ok) throw new Error(`接口返回 HTTP ${response.status}，无法确认搜索能力`);
+      return { supported: true, style: probeStyle };
+    }
+    // 三方会话：用户 + N 只桌宠。把用户这句广播给所有桌宠，
+    // 各桌宠用同一份群聊上下文回应，再把回应聚合回当前窗口。
+    case 'petlink_group_say': {
+      if (!petLink) throw new Error('桌宠互聊未开启');
+      const envelope = petLink.send({ to: '*', kind: 'say', text: args.text });
+      log(`petlink group say from user: ${String(args.text || '').slice(0, 60)}`);
+      return envelope;
+    }
     case 'get_preferences': return readPreferences();
     case 'organize_preferences': return readPreferences();
     case 'delete_preference': {
@@ -995,6 +1095,7 @@ app.whenReady().then(() => {
     scheduleService = new ScheduleService(path.join(userDataDir, 'reminders.json'));
     ensurePetWindow();
     createTray();
+    syncPetLink();
     if (settings.hidden) {
       log('Starting hidden; pet is reachable from the tray');
     }

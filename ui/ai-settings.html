@@ -85,6 +85,15 @@
         <label class="check-line"><input id="roam" type="checkbox"> 允许 AI 决定跳跳在桌面上走动（低频率）</label>
       </section>
       <section class="section-card">
+        <div class="section-title"><b>联网搜索</b><small>用模型自带的搜索，不在本机代查</small></div>
+        <label class="check-line"><input id="webSearch" type="checkbox"> 允许跳跳在不确定时联网搜索</label>
+        <div class="button-row">
+          <span class="status" id="webSearchStatus"></span>
+          <button id="testWebSearch" type="button">检测模型是否支持</button>
+        </div>
+        <div class="hint">开启后会把服务商的 <code>web_search</code> 工具挂到请求上，由模型自己决定何时搜索、搜什么，本程序不代查、不保存搜索服务商的 Key。模型或网关不支持时会自动放弃联网、按普通对话作答。大湾鸡的内容多在小红书/微博等中文平台，搜索命中率有限，搜不到时跳跳会如实说不确定。</div>
+      </section>
+      <section class="section-card">
         <div class="section-title"><b>隐私边界</b><small>只发送必要上下文</small></div>
         <label class="check-line"><input id="shareContext" type="checkbox"> 允许 AI 使用粗粒度电脑使用情境</label>
         <div class="notice">开启后只发送“浏览器、沟通软件、办公软件”等类别和大致空闲时长，不会读取窗口标题、文件名、截图或键盘输入。聊天中手动上传的图片、手动读取的文件只在点击发送后进入本轮上下文。</div>

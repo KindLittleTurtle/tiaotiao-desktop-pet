@@ -60,6 +60,30 @@ npm run dist:linux    # Linux: AppImage + deb
 
 `.github/workflows/build.yml` 在 `v*` 标签或手动触发时，用矩阵在 `windows-latest` / `macos-latest` / `ubuntu-latest` 上各出一套安装包，并上传为构建产物。
 
+## 联网搜索
+
+设置里的「联网搜索」开启后，程序会把服务商的 `web_search` 工具挂到请求上，由模型自己决定何时搜索、搜什么：
+
+- 只在普通聊天与群聊里启用，主动气泡、连接测试不带搜索。
+- **本机不代查**：不接第三方搜索 API，也不保存搜索服务商的 Key。
+- 模型或网关不接受该工具（HTTP 400/422）时，自动放弃联网、按普通对话作答，并在 `startup.log` 记录 `AI web search unsupported`。
+- 目前只支持 Responses 接口；Chat Completions 需在服务商侧自行开启联网。
+- 「检测模型是否支持」会带工具发一次最小请求，只判断是否被拒绝，不产生对话内容。
+
+大湾鸡的内容主要发布在小红书、微博等中文平台，境外搜索命中率低，搜不到时角色会如实说不确定。
+
+## 桌宠间通信（预留接口）
+
+`runtime/electron/pet-link.js` 提供同机多只桌宠互相说话的本地总线，默认关闭（设置项 `pet_link_enabled`）。
+
+- 只绑 `127.0.0.1:48710`，不对外监听、不经过任何外部服务器。
+- 第一个启动的实例当 broker，其余实例连接后由它转发；broker 退出后客户端自动重新竞选。
+- 消息信封：`{ v, id, from, to, kind, name?, text?, action?, ts, replyTo? }`，`kind` 限 `hello / presence / say / action / invite / reply / bye`，`to` 为实例 ID 或 `*`（广播）。
+- 主进程 IPC：`petlink_status`、`petlink_peers`、`petlink_send`、`petlink_group_say`；事件 `petlink-message`、`petlink-peers`。
+- 群聊（用户 + N 只桌宠）走 `purpose: 'group'`：`persona.js` 会注入在场名单，并禁止替别人发言。
+
+目前只打通了传输层与会话协议，还没有接 UI 与自动应答；启用后可在日志里看到 `petlink message` / `petlink group say`。
+
 ## macOS 安装提示
 
 macOS 包**没有 Apple 开发者证书**，只有构建时补的 ad-hoc 签名，也没有 notarize。首次打开可能遇到两种情况：

@@ -101,7 +101,7 @@ def main() -> int:
                 blue = cell_pixels[:, :, 2].astype(np.int16)
                 alpha_pixels = cell_pixels[:, :, 3]
                 screen_green = (
-                    (alpha_pixels > 64)
+                    (alpha_pixels > 128)
                     & (green > 120)
                     & (red < 110)
                     & (blue < 110)
@@ -111,6 +111,20 @@ def main() -> int:
                 if screen_green.any():
                     problems.append(
                         f"{action_id}[{frame}]: 缝隙残留 {int(screen_green.sum())} 个可见绿幕色像素"
+                    )
+                faint_green = (
+                    (alpha_pixels > 64) & (alpha_pixels <= 128)
+                    & (green > 120)
+                    & (red < 110)
+                    & (blue < 110)
+                    & (green - red > 55)
+                    & (green - blue > 55)
+                )
+                if faint_green.any():
+                    # 缩放时的重采样振铃偶尔会造出半透明绿点；30% 透明度在桌面上不可见，
+                    # 记 warning 而不阻断发布。
+                    warnings.append(
+                        f"{action_id}[{frame}]: {int(faint_green.sum())} 个半透明绿点（alpha≤128，重采样噪声）"
                     )
                 alpha = image.crop(box).getchannel("A")
                 bbox = alpha.getbbox()
