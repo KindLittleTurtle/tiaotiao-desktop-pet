@@ -1,5 +1,7 @@
 const INSTALLER_EXT = { win32: '.exe', darwin: '.dmg', linux: '.AppImage' };
 const OS_NAME = { win32: 'win', darwin: 'mac', linux: 'linux' };
+// electron-builder 的 ${arch} 在 Linux 上会展开成 x86_64 / amd64，Windows 和 macOS 是 x64。
+const ARCH_TOKENS = { x64: ['x64', 'x86_64', 'amd64'], arm64: ['arm64', 'aarch64'] };
 const MIRROR_PREFIX = {
   ghfast: 'https://ghfast.top/',
   'gh-proxy': 'https://gh-proxy.org/',
@@ -22,9 +24,18 @@ function expectedInstallerName(platform, arch, version) {
 }
 
 function pickInstaller(assets, { platform = process.platform, arch = process.arch, version } = {}) {
-  const name = expectedInstallerName(platform, arch, version);
-  if (!name || !Array.isArray(assets)) return null;
-  const asset = assets.find((item) => item && item.name === name);
+  if (!Array.isArray(assets)) return null;
+  const os = OS_NAME[platform];
+  const ext = INSTALLER_EXT[platform];
+  const normalizedArch = normalizeArch(arch);
+  if (!os || !ext || !normalizedArch) return null;
+  const exact = expectedInstallerName(platform, arch, version);
+  const usable = assets.filter((asset) => asset && asset.name && asset.name.endsWith(ext));
+  const tokens = ARCH_TOKENS[normalizedArch];
+  const matchesArch = (name) => tokens.some((token) => name.includes(`-${token}${ext}`));
+  const asset = usable.find((item) => item.name === exact)
+    || usable.find((item) => item.name.includes(`-${os}-`) && matchesArch(item.name) && item.name.includes(`-${version}-`))
+    || usable.find((item) => item.name.includes(`-${os}-`) && matchesArch(item.name));
   if (!asset) return null;
   return { name: asset.name, url: asset.browser_download_url, size: asset.size };
 }

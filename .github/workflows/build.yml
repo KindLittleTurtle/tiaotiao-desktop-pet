@@ -161,8 +161,8 @@ jobs:
             | Windows | `TiaoTiaoPet-*-win-arm64.exe` / `.zip` | 骁龙 X 等 Windows on ARM |
             | macOS | `TiaoTiaoPet-*-mac-arm64.dmg` / `.zip` | Apple Silicon（M 系列） |
             | macOS | `TiaoTiaoPet-*-mac-x64.dmg` / `.zip` | Intel Mac |
-            | Linux | `TiaoTiaoPet-*-linux-x64.AppImage` / `.deb` | x86_64 |
-            | Linux | `TiaoTiaoPet-*-linux-arm64.AppImage` / `.deb` | arm64 |
+            | Linux | `TiaoTiaoPet-*-linux-x86_64.AppImage` / `-linux-amd64.deb` | x86_64 |
+            | Linux | `TiaoTiaoPet-*-linux-arm64.AppImage` / `-linux-arm64.deb` | arm64 |
 
             每个文件都在同目录的 `SHA256SUMS.txt` 里有校验值。
 

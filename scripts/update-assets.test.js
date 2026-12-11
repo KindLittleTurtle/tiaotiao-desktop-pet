@@ -29,6 +29,29 @@ test('pickInstaller selects the asset matching platform and cpu architecture', (
   assert.equal(pickInstaller(null, { platform: 'win32', arch: 'x64', version: '1.0.1' }), null);
 });
 
+test('pickInstaller copes with electron-builder linux arch spellings', () => {
+  const assets = [
+    { name: 'SHA256SUMS.txt', browser_download_url: 'https://example.test/sums' },
+    { name: 'TiaoTiaoPet-1.0.1-linux-amd64.deb', browser_download_url: 'https://example.test/x64.deb' },
+    { name: 'TiaoTiaoPet-1.0.1-linux-arm64.deb', browser_download_url: 'https://example.test/arm64.deb' },
+    { name: 'TiaoTiaoPet-1.0.1-linux-x86_64.AppImage', browser_download_url: 'https://example.test/x64.AppImage' },
+    { name: 'TiaoTiaoPet-1.0.1-linux-arm64.AppImage', browser_download_url: 'https://example.test/arm64.AppImage' },
+    { name: 'TiaoTiaoPet-1.0.1-mac-x64.dmg', browser_download_url: 'https://example.test/mac-x64.dmg' },
+  ];
+  assert.equal(pickInstaller(assets, { platform: 'linux', arch: 'x64', version: '1.0.1' }).name, 'TiaoTiaoPet-1.0.1-linux-x86_64.AppImage');
+  assert.equal(pickInstaller(assets, { platform: 'linux', arch: 'arm64', version: '1.0.1' }).name, 'TiaoTiaoPet-1.0.1-linux-arm64.AppImage');
+  assert.equal(pickInstaller(assets, { platform: 'linux', arch: 'ia32', version: '1.0.1' }), null);
+  assert.equal(pickInstaller(assets, { platform: 'darwin', arch: 'x64', version: '1.0.1' }).url, 'https://example.test/mac-x64.dmg');
+});
+
+test('pickInstaller prefers the requested version when several releases are mixed in', () => {
+  const assets = [
+    { name: 'TiaoTiaoPet-1.0.0-win-x64.exe', browser_download_url: 'https://example.test/old.exe' },
+    { name: 'TiaoTiaoPet-1.0.1-win-x64.exe', browser_download_url: 'https://example.test/new.exe' },
+  ];
+  assert.equal(pickInstaller(assets, { platform: 'win32', arch: 'x64', version: '1.0.1' }).url, 'https://example.test/new.exe');
+});
+
 test('parseChecksums reads sha256sum output with text or binary markers', () => {
   const text = [
     `${'a'.repeat(64)}  TiaoTiaoPet-1.0.1-win-x64.exe`,
