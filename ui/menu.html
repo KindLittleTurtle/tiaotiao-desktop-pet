@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>跳跳公主 · 快捷菜单</title>
+  <link rel="stylesheet" href="menu.css">
+  <link rel="stylesheet" href="cloud-ui.css">
+</head>
+<body>
+  <div class="menu-shell">
+    <div class="glow glow-a"></div>
+    <div class="glow glow-b"></div>
+
+    <header class="menu-head">
+      <div class="avatar" id="avatar" aria-hidden="true">
+        <img class="avatar-image" alt="" src="assets/avatar.webp">
+        <span></span>
+      </div>
+      <div class="identity">
+        <div class="eyebrow">TIAOTIAO · QUICK MENU</div>
+        <div class="name">跳跳公主</div>
+        <div class="status"><i></i> 跳跳在线 <span id="menuVersion">v1.0.0</span></div>
+      </div>
+      <button class="icon-btn" id="close" type="button" title="关闭菜单">×</button>
+    </header>
+
+    <section class="featured">
+      <button class="feature" data-action="princess_pose" type="button">
+        <span class="feature-icon">✦</span>
+        <span>公主亮相</span>
+      </button>
+      <button class="feature" data-action="fanservice" type="button">
+        <span class="feature-icon">♡</span>
+        <span>饭撒</span>
+      </button>
+      <button class="feature" data-action="tiptoe" type="button">
+        <span class="feature-icon">◌</span>
+        <span>小碎步</span>
+      </button>
+      <button class="feature" data-action="groove" type="button">
+        <span class="feature-icon">♬</span>
+        <span>节拍舞</span>
+      </button>
+    </section>
+
+    <div class="section-head">
+      <span>动作</span>
+      <button id="allActions" type="button">全部 24 <b>›</b></button>
+    </div>
+    <div class="action-grid" id="featuredActions"></div>
+
+    <div class="section-head commands-title">
+      <span>跳跳与电脑</span>
+      <span class="scale-label" id="scaleLabel">100%</span>
+    </div>
+    <div class="command-list">
+      <button class="command" data-command="chat" type="button">
+        <span class="command-icon blue">聊</span>
+        <span class="command-copy"><b>和跳跳聊天</b><small>多轮对话与闲聊</small></span>
+        <span class="arrow">›</span>
+      </button>
+      <button class="command" data-command="schedule" type="button">
+        <span class="command-icon mint">时</span>
+        <span class="command-copy"><b>日程提醒</b><small>让跳跳替你记住重要的事</small></span>
+        <span class="arrow">›</span>
+      </button>
+      <button class="command" data-command="settings" type="button">
+        <span class="command-icon violet">设</span>
+        <span class="command-copy"><b>AI 与角色设置</b><small>接口、称呼与主动互动</small></span>
+        <span class="arrow">›</span>
+      </button>
+      <button class="command" data-command="scale" type="button">
+        <span class="command-icon amber">尺</span>
+        <span class="command-copy"><b>调整显示大小</b><small>75% 至 200%，10% 步长</small></span>
+        <span class="arrow">›</span>
+      </button>
+    </div>
+
+    <footer class="menu-footer">
+      <button data-command="toggle" type="button">显示 / 隐藏跳跳</button>
+      <span></span>
+      <button class="danger" data-command="quit" type="button">退出桌宠</button>
+    </footer>
+  </div>
+  <script src="menu.js"></script>
+</body>
+</html>

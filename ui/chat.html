@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>和跳跳聊天</title>
+  <link rel="stylesheet" href="utility.css">
+  <link rel="stylesheet" href="cloud-ui.css">
+</head>
+<body>
+  <div class="window-frame">
+    <header class="app-head" data-window-drag>
+      <div class="brand-avatar" id="chatAvatar"></div>
+      <div class="head-copy">
+        <div class="eyebrow">TIAOTIAO · CHAT</div>
+        <h1 class="app-title">和跳跳聊天</h1>
+        <div class="sub">闲聊、整理想法与轻量办公</div>
+      </div>
+      <div class="head-actions">
+        <button class="head-btn" id="clear" type="button">清空</button>
+        <button class="head-btn close" id="close" type="button" title="关闭">×</button>
+      </div>
+    </header>
+    <main class="chat-body">
+      <div class="notice">
+        <div><strong>AI 生成说明：</strong>聊天和整理内容由模型生成，可能存在错误或遗漏。</div>
+        <div><strong>隐私说明：</strong>对话只在本次运行内保留；只有你手动上传的图片或读取的文件会随消息发送到所配置的 API。</div>
+      </div>
+      <div id="messages" class="message-list"></div>
+      <div id="attachments" class="attachment-tray" hidden></div>
+      <div class="chat-toolbar">
+        <button id="pickImage" type="button" title="上传图片">＋ 图片</button>
+        <input id="imageInput" type="file" accept="image/*" multiple hidden>
+        <button id="togglePath" type="button" title="读取本机文本、代码或图片">读取文件路径</button>
+        <span id="capabilityHint" class="capability-hint">模型能力读取中…</span>
+      </div>
+      <div id="pathPanel" class="path-panel" hidden>
+        <input id="pathInput" type="text" spellcheck="false" placeholder="例如 D:\资料\今天的安排.md">
+        <button id="readPath" type="button">读取</button>
+      </div>
+      <div class="attachment-status" id="attachmentStatus"></div>
+      <div class="quick">
+        <button data-prompt="帮我整理今天的待办事项，直接用聊天回复。">今日待办</button>
+        <button data-prompt="十分钟后提醒我起来喝水。">十分钟提醒</button>
+        <button data-prompt="帮我想一句今天适合写下来的鼓励话。">给我打气</button>
+      </div>
+      <div class="composer-card">
+        <textarea id="input" maxlength="2000" placeholder="和跳跳说点什么…"></textarea>
+        <button class="send" id="send" type="button">发送</button>
+      </div>
+    </main>
+  </div>
+  <script src="character-art.js"></script>
+  <script src="markdown.js"></script>
+  <script src="window-drag.js"></script>
+  <script src="chat.js"></script>
+</body>
+</html>

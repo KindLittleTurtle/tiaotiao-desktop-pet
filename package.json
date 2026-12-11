@@ -1,0 +1,99 @@
+{
+  "name": "tiaotiao-desktop-pet",
+  "version": "1.0.0",
+  "description": "跳跳公主桌面宠物",
+  "private": true,
+  "main": "runtime/electron/main.js",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/KindLittleTurtle/tiaotiao-desktop-pet.git"
+  },
+  "scripts": {
+    "start": "electron . --no-sandbox --enable-logging",
+    "test": "node --test scripts/*.test.js",
+    "test:ui": "node scripts/verify-ui.mjs",
+    "assets:build": "python ../../tools/split_jump_assets.py && python scripts/build-icons.py",
+    "dist:win": "electron-builder --win nsis zip --x64 --publish never",
+    "dist:mac": "electron-builder --mac dmg zip --publish never",
+    "dist:linux": "electron-builder --linux AppImage deb --publish never",
+    "dist:all": "electron-builder --win nsis zip --mac dmg zip --linux AppImage deb --publish never"
+  },
+  "devDependencies": {
+    "electron": "37.10.3",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "com.guitong.tiaotiao.electron",
+    "productName": "跳跳公主桌宠",
+    "artifactName": "TiaoTiaoPet-${version}-${os}-${arch}.${ext}",
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "KindLittleTurtle",
+        "repo": "tiaotiao-desktop-pet",
+        "publishAutoUpdate": false
+      }
+    ],
+    "directories": {
+      "output": "dist-electron"
+    },
+    "asar": true,
+    "files": [
+      "runtime/electron/**/*",
+      "ui/**/*",
+      "assets/**/*",
+      "docs/**/*",
+      "build/icon.ico",
+      "build/icon.png",
+      "build/tray.png",
+      "package.json"
+    ],
+    "extraFiles": [
+      {
+        "from": "docs",
+        "to": "docs"
+      }
+    ],
+    "win": {
+      "icon": "build/icon.ico",
+      "target": [
+        "nsis",
+        "zip"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "license": "build/install-notice.html"
+    },
+    "mac": {
+      "category": "public.app-category.entertainment",
+      "icon": "build/icon.png",
+      "target": [
+        "dmg",
+        "zip"
+      ]
+    },
+    "dmg": {
+      "license": "build/install-notice.html"
+    },
+    "linux": {
+      "category": "Utility",
+      "icon": "build/icon.png",
+      "synopsis": "跳跳公主桌面宠物",
+      "target": [
+        "AppImage",
+        "deb"
+      ]
+    },
+    "electronFuses": {
+      "runAsNode": false
+    }
+  },
+  "allowScripts": {
+    "electron@37.10.3": true
+  }
+}

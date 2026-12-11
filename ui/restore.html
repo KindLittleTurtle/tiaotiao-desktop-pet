@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>跳跳公主</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: transparent; overflow: hidden; }
+    body { display: grid; place-items: center; font-family: "Microsoft YaHei UI", "Microsoft YaHei", system-ui, sans-serif; }
+    button {
+      display: flex; align-items: center; gap: 7px;
+      height: 38px; padding: 0 13px 0 7px;
+      border: 1px solid rgba(108, 174, 255, .55);
+      border-radius: 999px;
+      background: linear-gradient(155deg, #223146, #171d28);
+      color: #dcecff; font-size: 11px; font-weight: 700;
+      box-shadow: 0 8px 22px rgba(0, 0, 0, .34);
+      cursor: pointer; -webkit-app-region: no-drag;
+    }
+    button:hover { border-color: #6caeff; background: linear-gradient(155deg, #273b52, #1a2230); }
+    img { width: 27px; height: 27px; border-radius: 50%; background: #24334a; object-fit: cover; }
+  </style>
+</head>
+<body>
+  <button id="restore" type="button" title="叫出跳跳公主">
+    <img src="assets/avatar.webp" alt="">
+    <span>跳跳</span>
+  </button>
+  <script src="restore.js"></script>
+</body>
+</html>

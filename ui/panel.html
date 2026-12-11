@@ -1,106 +1,232 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8" />
-<title>跳跳公主 · 面板</title>
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<link rel="stylesheet" href="style.css" />
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>跳跳公主 · 控制台</title>
+  <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="cloud-ui.css">
 </head>
 <body class="panel-body">
-<div class="card">
-  <div class="head">
-    <div class="title">跳跳公主</div>
-    <div class="sub" id="ver">v1.0.0</div>
-    <div class="x" id="close">✕</div>
-  </div>
-
-  <div class="tabs">
-    <div class="tab on" data-tab="action">动作</div>
-    <div class="tab" data-tab="schedule">日程</div>
-    <div class="tab" data-tab="ai">对话</div>
-    <div class="tab" data-tab="settings">设置</div>
-    <div class="tab" data-tab="about">关于</div>
-  </div>
-
-  <div class="panes">
-    <!-- 动作 -->
-    <div class="pane on" id="pane-action">
-      <div class="hint" style="margin-bottom:8px">点一下，跳跳就演给你看。</div>
-      <div class="grid" id="actionGrid"></div>
-      <div class="row" style="margin-top:10px">
-        <label>缩放</label>
-        <input type="range" id="scaleRange" min="0.75" max="2" step="0.05" value="1" style="flex:1" />
-        <span id="scaleVal" style="width:44px;text-align:right;color:var(--ink-2)">1.00×</span>
-      </div>
-      <div class="row">
-        <label>窗口</label>
-        <button class="btn ghost" id="btnHide">藏起跳跳</button>
-        <button class="btn danger" id="btnQuit">退出</button>
-      </div>
-    </div>
-
-    <!-- 日程 -->
-    <div class="pane" id="pane-schedule">
-      <div class="row"><label>提醒内容</label><input type="text" id="rmText" placeholder="喝水 / 开会 / 该睡了" /></div>
-      <div class="row"><label>时间</label><input type="datetime-local" id="rmAt" /></div>
-      <div class="row"><label>每天重复</label><input type="checkbox" id="rmDaily" style="flex:0 0 auto;width:16px;height:16px" /><span class="hint">勾选后每天同一时间提醒</span></div>
-      <div class="row"><button class="btn" id="rmAdd">添加提醒</button><span class="hint" id="rmTip"></span></div>
-      <div class="sect">已设置</div>
-      <div class="list" id="rmList"></div>
-    </div>
-
-    <!-- AI -->
-    <div class="pane" id="pane-ai">
-      <div class="chat">
-        <div class="msgs" id="msgs">
-          <div class="msg bot">我是跳跳，今天想聊点什么呀？</div>
-        </div>
-        <div class="hint" id="aiHint"></div>
-        <textarea id="aiInput" placeholder="和跳跳说句话…（Enter 发送，Shift+Enter 换行）"></textarea>
-        <div class="row" style="margin:0">
-          <button class="btn" id="aiSend">发送</button>
-          <button class="btn ghost" id="aiClear">清空</button>
+  <main class="card">
+    <header class="head" data-window-drag>
+      <div class="avatar" id="heroAvatar" aria-hidden="true"><span></span></div>
+      <div class="head-copy">
+        <div class="eyebrow">TIAOTIAO · CONTROL ROOM</div>
+        <h1>跳跳公主</h1>
+        <div class="head-meta">
+          <span class="live-dot"></span>
+          <span>跳跳在线</span>
+          <span class="version" id="ver">v1.0.0</span>
         </div>
       </div>
-    </div>
+      <button class="icon-btn close-btn" id="close" type="button" title="关闭面板">×</button>
+    </header>
 
-    <!-- 设置 -->
-    <div class="pane" id="pane-settings">
-      <div class="row"><label>AI 开关</label><input type="checkbox" id="setAiEnabled" style="flex:0 0 auto;width:16px;height:16px" /><span class="hint">关闭后不会联网</span></div>
-      <div class="row"><label>接口地址</label><input type="text" id="setBaseUrl" placeholder="https://api.openai.com/v1" /></div>
-      <div class="row"><label>模型</label><input type="text" id="setModel" placeholder="gpt-4.1-mini" /></div>
-      <div class="row"><label>API Key</label><input type="password" id="setKey" placeholder="sk-…（只存在本机）" autocomplete="off" /></div>
-      <div class="row"><button class="btn ghost" id="btnSaveKey">保存 Key</button><span class="hint" id="keyTip"></span></div>
-      <div class="sect">行为</div>
-      <div class="row"><label>昵称</label><input type="text" id="setNick" placeholder="跳跳" /></div>
-      <div class="row"><label>怎么称呼你</label><input type="text" id="setCall" placeholder="主人" /></div>
-      <div class="row"><label>自动互动</label><input type="checkbox" id="setAuto" style="flex:0 0 auto;width:16px;height:16px" /><span class="hint">每隔一会儿自己玩一下</span></div>
-      <div class="row"><label>窗口置顶</label><input type="checkbox" id="setTop" style="flex:0 0 auto;width:16px;height:16px" /></div>
-      <div class="row"><button class="btn" id="btnSaveAll">保存设置</button><span class="hint" id="saveTip"></span></div>
-    </div>
+    <nav class="tabs" aria-label="控制台页面">
+      <button class="tab on" data-tab="action" type="button" role="tab" aria-selected="true">
+        <span class="tab-glyph">✦</span><span>动作</span>
+      </button>
+      <button class="tab" data-tab="schedule" type="button" role="tab" aria-selected="false">
+        <span class="tab-glyph">时</span><span>日程</span>
+      </button>
+      <button class="tab" data-tab="ai" type="button" role="tab" aria-selected="false">
+        <span class="tab-glyph">聊</span><span>对话</span>
+      </button>
+      <button class="tab" data-tab="settings" type="button" role="tab" aria-selected="false">
+        <span class="tab-glyph">设</span><span>设置</span>
+      </button>
+      <button class="tab" data-tab="about" type="button" role="tab" aria-selected="false">
+        <span class="tab-glyph">i</span><span>关于</span>
+      </button>
+    </nav>
 
-    <!-- 关于 -->
-    <div class="pane" id="pane-about">
-      <div class="kv">
-        <div class="k">版本</div><div id="aboutVer">1.0.0</div>
-        <div class="k">角色</div><div>跳跳公主（大湾鸡家族）</div>
-        <div class="k">素材</div><div>CC BY-NC-SA 4.0</div>
-        <div class="k">代码</div><div>MIT</div>
-        <div class="k">更新源</div><div id="aboutRepo">-</div>
-      </div>
-      <div class="sect">检查更新</div>
-      <div class="row"><input type="text" id="setRepo" placeholder="owner/repo" /><button class="btn ghost" id="btnSaveRepo">保存</button></div>
-      <div class="row">
-        <button class="btn" id="btnCheck">检查更新</button>
-        <button class="btn ghost" id="btnDownload" disabled>下载并校验</button>
-        <button class="btn ghost" id="btnInstall" disabled>运行安装包</button>
-      </div>
-      <div class="hint" id="updTip">更新包只从 GitHub Releases 下载，下载后会做 SHA256 校验。</div>
-      <div class="sect">说明</div>
-      <div class="hint">构建全部在本地完成（Windows 本机、Linux 在 WSL），本仓库禁用 GitHub Actions；macOS 需在 Mac 上执行 <code>scripts/build-macos.sh</code>。</div>
+    <div class="panes">
+      <section class="pane on" id="pane-action" role="tabpanel">
+        <div class="stage-card">
+          <div class="stage-card-top">
+            <span class="overline">ACTIONS</span>
+            <span class="action-count" id="actionCount">24 ACTIONS</span>
+          </div>
+          <h2>今天想看我做什么？</h2>
+          <p>点一个动作我就动起来，也可以让我自己挑。</p>
+          <div class="stage-buttons">
+            <button class="btn primary" id="btnRandom" type="button"><span>✦</span> 随机来一个</button>
+            <button class="btn soft" id="btnChat" type="button"><span>♡</span> 和跳跳说话</button>
+          </div>
+          <div class="stage-orbit orbit-a"></div>
+          <div class="stage-orbit orbit-b"></div>
+        </div>
+
+        <div class="section-head">
+          <div>
+            <h3>动作画廊</h3>
+            <p>24 个动作，随时陪你互动</p>
+          </div>
+          <span class="now-pill" id="currentAction">当前：待机</span>
+        </div>
+
+        <div class="filters" id="actionFilters" role="group" aria-label="动作筛选">
+          <button class="filter on" data-filter="all" type="button">全部</button>
+          <button class="filter" data-filter="stage" type="button">表演</button>
+          <button class="filter" data-filter="dance" type="button">舞步</button>
+          <button class="filter" data-filter="emotion" type="button">情绪</button>
+          <button class="filter" data-filter="daily" type="button">日常</button>
+        </div>
+        <div class="grid" id="actionGrid"></div>
+      </section>
+
+      <section class="pane" id="pane-schedule" role="tabpanel">
+        <div class="section-head page-title">
+          <div><h3>日程提醒</h3><p>让跳跳在合适的时刻提醒你</p></div>
+          <span class="now-pill">保存在本机</span>
+        </div>
+        <div class="form-card">
+          <div class="field full"><label>提醒内容</label><input type="text" id="rmText" placeholder="喝水 / 开会 / 该睡了"></div>
+          <div class="field full"><label>时间</label><input type="datetime-local" id="rmAt"></div>
+          <div class="field"><label>重复</label><select id="rmRepeat"><option value="none">不重复</option><option value="daily">每天</option><option value="weekdays">工作日</option><option value="weekly">每周</option></select></div>
+          <div class="field"><label>提前分钟</label><input type="number" id="rmLead" min="0" max="1440" value="0"></div>
+          <div class="field full"><label>提醒动作</label><select id="rmAction"><option value="wave">挥手</option><option value="pat">摸摸头</option><option value="jump">跳跃</option><option value="cheer">欢呼</option></select></div>
+          <div class="form-actions full"><button class="btn primary" id="rmAdd" type="button">添加提醒</button><span class="hint" id="rmTip"></span></div>
+        </div>
+        <div class="info-line">程序退出期间不触发；重新启动后会补发 30 分钟内错过的提醒。</div>
+        <div class="section-head sub-head"><div><h3>已设置</h3></div></div>
+        <div class="list" id="rmList"></div>
+      </section>
+
+      <section class="pane" id="pane-ai" role="tabpanel">
+        <div class="section-head page-title">
+          <div><h3>和跳跳聊天</h3><p>多轮对话、闲聊与轻量办公</p></div>
+          <button class="text-btn" id="aiOpenWindow" type="button">独立窗口 ↗</button>
+        </div>
+        <div class="notice">
+          <div><strong>AI 生成说明：</strong>聊天和整理内容由模型生成，可能存在错误或遗漏。</div>
+          <div class="privacy-line"><strong>隐私说明：</strong>对话仅在本机运行期间保留；默认不上传截图、窗口标题、文件内容或键盘输入。</div>
+        </div>
+        <div class="chat">
+          <div class="msgs" id="msgs">
+            <div class="msg bot">我是跳跳，今天想聊点什么呀？</div>
+          </div>
+          <div class="quick" id="aiQuick">
+            <button type="button" data-prompt="帮我整理今天的待办事项，并保存成 Markdown 文档。">今日待办</button>
+            <button type="button" data-prompt="十分钟后提醒我起来喝水。">十分钟提醒</button>
+            <button type="button" data-prompt="帮我想一句今天适合写下来的鼓励话。">给我打气</button>
+          </div>
+          <div class="composer">
+            <textarea id="aiInput" placeholder="和跳跳说句话…（Enter 发送，Shift+Enter 换行）"></textarea>
+            <button class="send-btn" id="aiSend" type="button">发送</button>
+          </div>
+          <div class="row between no-margin">
+            <span class="hint" id="aiHint">回复由 AI 生成，可能不准确。</span>
+            <button class="text-btn muted" id="aiClear" type="button">清空对话</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="pane" id="pane-settings" role="tabpanel">
+        <div class="section-head page-title">
+          <div><h3>角色与 AI</h3><p>决定跳跳如何称呼你、何时主动出现</p></div>
+        </div>
+        <div class="settings-group">
+          <div class="group-title"><span>接口</span><small>Responses 兼容 API</small></div>
+          <label class="toggle-line"><input type="checkbox" id="setAiEnabled"><span><b>启用 AI 个性化互动</b><small>关闭后不会联网</small></span></label>
+          <div class="field"><label>接口地址</label><input type="text" id="setBaseUrl" placeholder="https://api.deepseek.com"></div>
+          <div class="field"><label>模型</label><input type="text" id="setModel" placeholder="例如 deepseek-flash（示例，不是当前值）"></div>
+          <div class="field-hint" id="modelHint"></div>
+          <div class="form-card embedded">
+            <div class="field"><label>上下文长度（tokens）</label><input type="text" id="setContextTokens" inputmode="numeric" placeholder="32K / 1M / 32768" value="32K"></div>
+            <div class="field"><label>最大输出（tokens）</label><input type="text" id="setMaxOutputTokens" inputmode="numeric" placeholder="512 / 4K / 1M" value="512"></div>
+          </div>
+          <label class="toggle-line"><input type="checkbox" id="setSupportsImages"><span><b>模型支持图像输入</b><small>启用后才能在聊天中上传图片或读取图片路径</small></span></label>
+          <label class="toggle-line"><input type="checkbox" id="setSupportsReasoning"><span><b>模型支持推理</b><small>关闭后请求不携带 reasoning 字段</small></span></label>
+          <div class="field"><label>对话推理档位</label><select id="setReasoningEffort"><option value="none">关闭推理</option><option value="minimal">极低</option><option value="low">低</option><option value="medium">中</option><option value="high">高</option><option value="xhigh">超高</option><option value="max">最高（部分服务支持）</option></select></div>
+          <div class="field-hint" id="setReasoningHint"></div>
+          <div class="field-hint" id="setBudgetHint"></div>
+          <div class="field"><label>API Key</label><input type="password" id="setKey" placeholder="sk-…（只存在本机）" autocomplete="off"></div>
+          <div class="inline-actions"><button class="btn soft small" id="btnSaveKey" type="button">保存 Key</button><button class="btn soft small" id="btnTestAi" type="button">测试连接</button><span class="hint" id="keyTip"></span></div>
+        </div>
+        <div class="settings-group">
+          <div class="group-title"><span>角色称呼</span><small>让互动更像熟悉的人</small></div>
+          <div class="form-card embedded">
+            <div class="field full"><label>桌宠昵称</label><input type="text" id="setNick" placeholder="跳跳公主"></div>
+            <div class="field"><label>用户性别</label><select id="setGender"><option value="unspecified">不指定（称呼“你”）</option><option value="female">女性（称呼 ee）</option><option value="male">男性（称呼 99）</option></select></div>
+            <div class="field"><label>自定义称呼</label><input type="text" id="setCall" placeholder="留空按性别称呼"></div>
+          </div>
+        </div>
+        <div class="settings-group">
+          <div class="group-title"><span>互动边界</span><small>只使用必要的上下文</small></div>
+          <label class="toggle-line"><input type="checkbox" id="setAuto"><span><b>空闲时播放小动作</b><small>每隔一会儿自己玩一下</small></span></label>
+          <label class="toggle-line"><input type="checkbox" id="setShareContext"><span><b>允许 AI 知道电脑使用情境</b><small>发送粗粒度软件类别和空闲时长</small></span></label>
+          <label class="toggle-line"><input type="checkbox" id="setTop"><span><b>窗口始终置顶</b><small>跳跳会留在所有窗口上方</small></span></label>
+          <div class="field inline-field"><label>主动互动最短间隔</label><div class="suffix-input"><input type="number" id="setProactive" min="1" max="30" step="1" value="2"><span>分钟</span></div></div>
+        </div>
+        <div class="settings-group">
+          <div class="group-title"><span>桌宠窗口</span><small>大小与窗口操作</small></div>
+          <div class="control-grid">
+            <div class="control-card">
+              <div class="control-head">
+                <div><span class="control-label">显示大小</span><b id="scaleVal">100%</b></div>
+                <span class="control-note">75 – 200%</span>
+              </div>
+              <input type="range" id="scaleRange" min="75" max="200" step="5" value="100">
+            </div>
+            <div class="control-card compact">
+              <span class="control-label">窗口操作</span>
+              <div class="mini-actions">
+                <button class="mini-btn" id="btnHide" type="button">收起到托盘</button>
+                <button class="mini-btn danger" id="btnQuit" type="button">退出</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="settings-group">
+          <div class="group-title"><span>本地用户偏好</span><small>最多 12 条 · 90 天未更新自动清理</small></div>
+          <div class="field-hint">只在明确表达长期喜好、雷点或称呼方式时记录，作为精简背景加入对话。</div>
+          <div class="list" id="preferenceList"><div class="empty">还没有记录偏好。</div></div>
+          <div class="inline-actions"><button class="btn soft small" id="organizePreferences" type="button">整理</button><button class="btn soft small" id="clearPreferences" type="button">清空</button><span class="hint" id="preferenceStatus"></span></div>
+        </div>
+        <div class="save-bar"><button class="btn primary" id="btnSaveAll" type="button">保存设置</button><span class="hint" id="saveTip"></span></div>
+        <div class="privacy-card"><b>隐私说明</b><span>默认不读取屏幕、截图、窗口标题、文件名、键盘输入或剪贴板。API Key 只保存在本机。</span></div>
+      </section>
+
+      <section class="pane" id="pane-about" role="tabpanel">
+        <div class="section-head page-title">
+          <div><h3>关于跳跳公主</h3><p>角色、版本与更新</p></div>
+        </div>
+        <div class="about-hero">
+          <div class="about-avatar" id="aboutAvatar"></div>
+          <div><h2>跳跳公主</h2><p>大湾鸡嘉年华主题桌宠。平时活泼，认真时会把每个动作做完整。</p></div>
+        </div>
+        <div class="meta-grid">
+          <div><span>版本</span><b id="aboutVer">1.0.0</b></div>
+          <div><span>角色</span><b>大湾鸡家族</b></div>
+          <div><span>素材</span><b>CC BY-NC-SA 4.0</b></div>
+          <div><span>代码</span><b>MIT</b></div>
+        </div>
+        <div class="settings-group">
+          <div class="group-title"><span>检查更新</span><small>版本与 SHA256 始终从 GitHub 获取</small></div>
+          <div class="inline-actions"><input type="text" id="setRepo" placeholder="owner/repo"><button class="btn soft small" id="btnSaveRepo" type="button">保存</button></div>
+          <div class="field"><label>下载线路</label><select id="setMirror"><option value="auto">自动选择镜像</option><option value="ghfast">ghfast.top</option><option value="gh-proxy">gh-proxy.org</option><option value="ghproxy">ghproxy.net</option><option value="direct">GitHub 直连</option></select></div>
+          <div class="inline-actions"><button class="btn primary small" id="btnCheck" type="button">检查更新</button><button class="btn soft small" id="btnDownload" type="button" disabled>下载并校验</button><button class="btn soft small" id="btnInstall" type="button" disabled>运行安装包</button></div>
+          <div class="hint" id="updTip">镜像只用于加速安装包下载，版本信息始终来自 GitHub。</div>
+          <div class="hint" id="updNotes"></div>
+          <div class="about-repo">更新源：<span id="aboutRepo">-</span></div>
+        </div>
+        <div class="settings-group">
+          <div class="group-title"><span>隐私与 AI 风险</span><small>安装时已确认，可随时查阅</small></div>
+          <div class="hint" style="line-height:1.7">
+            <b>隐私：</b>默认不读取屏幕、窗口标题、文件名、键盘或剪贴板；只有你主动输入或上传的内容会发送到你填写的 AI 服务商；API Key 仅以系统加密方式保存在本机。<br>
+            <b>真实性：</b>AI 回复由第三方大模型生成，可能不准确或过时，请勿作为医疗、法律、财务建议的依据。<br>
+            <b>幻觉：</b>模型可能编造事实、数据、链接或来源，并且表述得很确定，重要信息请自行核实。<br>
+            <b>费用：</b>启用 AI 后按你填写的服务商用量计费；长上下文、图片、频繁对话与主动互动都会增加消耗，本程序不代扣也不承担。
+          </div>
+          <div class="hint">完整说明见安装目录 <code>docs/隐私与AI风险.md</code>。</div>
+        </div>
+      </section>
     </div>
-  </div>
-</div>
-<script src="panel.js"></script>
+  </main>
+  <script src="markdown.js"></script>
+  <script src="window-drag.js"></script>
+  <script src="panel.js"></script>
 </body>
 </html>

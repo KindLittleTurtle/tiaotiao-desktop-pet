@@ -1,0 +1,73 @@
+# 跳跳公主桌面宠物
+
+基于 **Electron 37** 的独立桌宠项目（原 Tauri 2 + Rust 实现已放弃并移除），角色与云朵桌宠分开维护。当前版本 `1.0.0`。
+
+## 已实现
+
+- 24 个动作，每个动作 24 帧，使用本地 WebP 精灵图离线播放。
+- 动作素材来自用户导出的**透明 PNG 序列**，`tools/alpha_video_to_sprites.py` 只做取帧、对齐与拼图，不抠像、不改动像素。
+- 动作列表使用各动作最具代表性的关键帧，而不是统一显示动作第一帧。
+- 透明置顶窗口、托盘、拖拽、缩放、位置持久化。
+- 单击摸头、双击小跳、右键面板；循环动作手动触发后会自动回待机。
+- 多轮 AI 对话，兼容 OpenAI Responses 与 Chat Completions；模型回复会校验文字和动作白名单。
+- 实验性模型能力设置：可配置上下文预算、最大输出 tokens、图像输入、推理能力和 `none / minimal / low / medium / high / xhigh / max` 档位；Token 数量支持 `32K`、`1M` 等常用单位。主动回应与连接测试固定关闭推理。
+- 聊天可上传图片；也可输入用户明确提供的本机文件路径，读取常见文本、代码、CSV/JSON 和图片后参与本轮对话。
+- 普通聊天可记录明确的长期用户偏好，本地最多 12 条、90 天自动清理，并支持查看、删除、整理和清空。
+- 聊天、设置、日程、缩放和控制台窗口的整个标题文字区均可拖动，浮动窗口不再显示系统黑边或深色外投影。
+- 女性用户称呼 `ee`、男性用户称呼 `99`，支持桌宠昵称和用户自定义称呼。
+- 本机日程提醒，支持每天重复与错过后的顺延。
+- GitHub Release 更新检查，按平台/架构选包，支持国内镜像和强制 SHA256 校验。
+- 图片和文件不会自动扫描；只有用户手动上传或点击读取后，内容才会随消息发往所配置的 API。
+- AI 主动气泡可根据本机空闲时长个性化回应；只有开启“允许 AI 使用粗粒度电脑使用情境”后，才会额外发送前台软件类别。不会采集窗口标题、文件名、截图或键盘输入。
+
+## 隐私与 AI 风险
+
+安装程序会在安装前显示 **隐私声明与 AI 风险告知**，用户必须确认后才能继续：
+
+- 默认不读取屏幕、窗口标题、文件名、键盘输入或剪贴板；
+- 只有用户主动输入/上传的内容才会发往用户自己填写的 AI 服务商；
+- AI 回复由第三方大模型生成，**真实性无法保证、可能产生幻觉**，不可作为医疗/法律/财务依据；
+- 启用 AI 后由服务商按量计费，**长上下文、图片、频繁对话都会产生额外费用**，本程序不代扣也不承担。
+
+完整文本见 `docs/隐私与AI风险.md`，应用内「关于」页也可查阅。
+
+## 运行数据
+
+安装包为当前用户安装，也可直接使用便携 ZIP。
+
+- Windows：`%APPDATA%\com.guitong.tiaotiao.electron\`
+- macOS：`~/Library/Application Support/跳跳公主桌宠`
+- Linux：`~/.config/跳跳公主桌宠/`
+
+设置、API Key、长期记忆和日程都保存在该目录；覆盖升级不会清空。API Key 用系统加密存储（Windows DPAPI），不会写入源码、安装包或日志。
+
+## 本地构建
+
+```powershell
+cd pets\tiaotiao
+npm ci
+npm test
+npm run test:ui
+npm run dist:win      # Windows: nsis + zip
+```
+
+```bash
+npm run dist:mac      # macOS: dmg + zip
+npm run dist:linux    # Linux: AppImage + deb
+```
+
+## 多平台 CI
+
+`.github/workflows/build.yml` 在 `v*` 标签或手动触发时，用矩阵在 `windows-latest` / `macos-latest` / `ubuntu-latest` 上各出一套安装包，并上传为构建产物。
+
+## 校验
+
+```powershell
+python pets\tiaotiao\scripts\verify-assets.py
+node pets\tiaotiao\scripts\verify-ui.mjs
+npm test
+```
+
+## 授权
+
+代码使用 MIT；角色美术素材使用仓库根目录的 CC BY-NC-SA 4.0 约定。角色形象权利归原权利方，本项目不代表广州文化策划传播有限公司或相关官方机构。

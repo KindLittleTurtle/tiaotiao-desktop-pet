@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>显示大小</title>
+  <link rel="stylesheet" href="scale.css">
+  <link rel="stylesheet" href="cloud-ui.css">
+</head>
+<body>
+  <div class="scale-card">
+    <header data-window-drag>
+      <div>
+        <div class="eyebrow">TIAOTIAO · VIEW</div>
+        <div class="title">显示大小</div>
+      </div>
+      <button class="close" id="close" type="button" title="关闭">×</button>
+    </header>
+    <div class="value-row">
+      <span>角色缩放</span>
+      <b id="value">100%</b>
+    </div>
+    <input id="slider" type="range" min="75" max="200" step="5" value="100">
+    <div class="ticks"><span>75%</span><span>100%</span><span>150%</span><span>200%</span></div>
+    <div class="presets">
+      <button data-scale="75" type="button">75</button>
+      <button data-scale="100" type="button">100</button>
+      <button data-scale="125" type="button">125</button>
+      <button data-scale="150" type="button">150</button>
+      <button data-scale="200" type="button">200</button>
+    </div>
+  </div>
+  <script src="window-drag.js"></script>
+  <script src="scale.js"></script>
+</body>
+</html>

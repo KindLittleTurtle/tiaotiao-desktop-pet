@@ -1,58 +1,58 @@
 {
   "cell": {
-    "w": 192,
-    "h": 208
+    "w": 384,
+    "h": 416
   },
   "actions": {
     "angry": {
       "row": 0,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2800
     },
     "bored": {
       "row": 1,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 3200
     },
     "burst": {
       "row": 2,
       "frames": 24,
-      "durationMs": 2600
+      "durationMs": 3600
     },
     "cheer": {
       "row": 3,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2400
     },
     "cry": {
       "row": 4,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 3600
     },
     "doze": {
       "row": 5,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2800
     },
     "drag": {
       "row": 6,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2400
     },
     "fanservice": {
       "row": 7,
       "frames": 24,
-      "durationMs": 2200
+      "durationMs": 3600
     },
     "groove": {
       "row": 8,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2200
     },
     "idle": {
       "row": 9,
       "frames": 24,
-      "durationMs": 2400
+      "durationMs": 3600
     },
     "jump": {
       "row": 10,
@@ -62,17 +62,17 @@
     "laugh": {
       "row": 11,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2400
     },
     "pat": {
       "row": 12,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2600
     },
     "princess_pose": {
       "row": 13,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 3400
     },
     "run": {
       "row": 14,
@@ -82,47 +82,47 @@
     "sad": {
       "row": 15,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 3600
     },
     "shy": {
       "row": 16,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 4200
     },
     "sidestep": {
       "row": 17,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2400
     },
     "sleep": {
       "row": 18,
       "frames": 24,
-      "durationMs": 2400
+      "durationMs": 4800
     },
     "spin": {
       "row": 19,
       "frames": 24,
-      "durationMs": 2200
+      "durationMs": 3000
     },
     "surprised": {
       "row": 20,
       "frames": 24,
-      "durationMs": 2200
+      "durationMs": 2400
     },
     "think": {
       "row": 21,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 3200
     },
     "tiptoe": {
       "row": 22,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2000
     },
     "wave": {
       "row": 23,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2600
     }
   },
   "order": [
