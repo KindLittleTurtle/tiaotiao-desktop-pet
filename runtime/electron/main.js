@@ -28,6 +28,7 @@ const { ScheduleService } = require('./schedule-service');
 const { outputTextFromResponse, parseActionTag } = require('./ai-response');
 const { buildInstructions } = require('./persona');
 const { normalizeUserPath } = require('./paths');
+const { needsSizeReset, expectedPetSize } = require('./pet-size');
 const {
   pickInstaller, parseChecksums, isNewerVersion, mirrorUrlsFor,
 } = require('./update-assets');
@@ -290,6 +291,14 @@ function createWindow(label, file, options) {
       }
     });
     win.on('moved', savePosition);
+    win.on('resize', () => {
+      if (win.isDestroyed()) return;
+      const bounds = win.getBounds();
+      if (!needsSizeReset(bounds, settings.scale)) return;
+      const size = expectedPetSize(settings.scale);
+      log('Pet window size drift corrected', `${bounds.width}x${bounds.height} -> ${size.width}x${size.height}`);
+      win.setBounds({ x: bounds.x, y: bounds.y, ...size });
+    });
     win.on('restore', () => {
       if (!settings.hidden) return;
       settings.hidden = false;
