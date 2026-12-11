@@ -73,7 +73,7 @@ const DEFAULT_SETTINGS = {
   ai_context_tokens: 32768, ai_max_output_tokens: 512,
   ai_supports_images: true, ai_supports_reasoning: true, ai_reasoning_effort: 'high',
   update_repo: 'KindLittleTurtle/tiaotiao-desktop-pet', download_mirror: 'auto',
-  proactive_minutes: 8, share_context: false, x: null, y: null,
+  proactive_minutes: 3, share_context: false, x: null, y: null,
   pet_link_enabled: false, pet_link_name: '',
   web_search_enabled: false,
 };
@@ -203,6 +203,43 @@ function savePosition() {
   persistSettings();
 }
 
+// ── 拖拽：在主进程里读鼠标位置，避免逐次 IPC 往返造成"跟不上手" ──
+let dragLoop = null;
+
+function stopPetDrag() {
+  if (dragLoop) clearInterval(dragLoop);
+  dragLoop = null;
+}
+
+function startPetDrag() {
+  stopPetDrag();
+  const win = ensurePetWindow();
+  const cursor = screen.getCursorScreenPoint();
+  const bounds = win.getBounds();
+  const offset = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
+  dragLoop = setInterval(() => {
+    const pet = currentPet();
+    if (!pet || pet.isDestroyed()) { stopPetDrag(); return; }
+    const point = screen.getCursorScreenPoint();
+    // 只用 setPosition：不碰尺寸，避免触发 resize 自愈逻辑。
+    pet.setPosition(Math.round(point.x - offset.x), Math.round(point.y - offset.y));
+    followSpeechSoon();
+  }, 8);
+}
+
+function endPetDrag() {
+  stopPetDrag();
+  const pet = currentPet();
+  if (!pet || pet.isDestroyed()) return;
+  const bounds = pet.getBounds();
+  const display = screen.getDisplayNearestPoint({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 });
+  const work = display.workArea;
+  const x = Math.max(work.x, Math.min(work.x + work.width - bounds.width, bounds.x));
+  const y = Math.max(work.y, Math.min(work.y + work.height - bounds.height, bounds.y));
+  if (x !== bounds.x || y !== bounds.y) pet.setPosition(x, y);
+  savePosition();
+}
+
 function persistSettings() {
   writeJson('settings.json', settings);
   syncPetLink();
@@ -290,7 +327,14 @@ function createWindow(label, file, options) {
         savePosition();
       }
     });
-    win.on('moved', savePosition);
+    win.on('moved', () => {
+      savePosition();
+      // 气泡是独立窗口：角色动了，它要跟着走，否则会留在原地。
+      positionSpeech();
+    });
+    win.on('move', () => {
+      followSpeechSoon();
+    });
     win.on('resize', () => {
       if (win.isDestroyed()) return;
       const bounds = win.getBounds();
@@ -548,7 +592,7 @@ function openUtility(kind, topic) {
     chat: ['chat', 'chat.html', 560, 720],
     'ai-settings': ['ai-settings', 'ai-settings.html', 520, 760],
     schedule: ['schedule', 'schedule.html', 420, 620],
-    scale: ['scale', 'scale.html', 360, 300],
+    scale: ['scale', 'scale.html', 360, 160],
   }[kind];
   if (!config) throw new Error(`未知窗口类型：${kind}`);
   const [label, file, width, height] = config;
@@ -578,6 +622,48 @@ function openRequestedUtility(kind) {
   return openUtility(kind);
 }
 
+// 气泡窗口的尺寸与贴靠位置：尾巴尖要落在角色头顶附近，而不是浮在半空。
+const SPEECH_W = 300;
+const SPEECH_H = 166;
+
+function speechPlacement(pet) {
+  const display = screen.getDisplayNearestPoint({ x: pet.x + pet.width / 2, y: pet.y + pet.height / 2 });
+  const work = display.workArea;
+  const width = Math.min(SPEECH_W, work.width - 24);
+  const height = SPEECH_H;
+  const x = Math.max(work.x + 12, Math.min(pet.x + (pet.width - width) / 2, work.x + work.width - width - 12));
+  // 精灵在格子里上方留了约 4% 的空白，缩放到当前显示尺寸后再贴上去。
+  const headGap = Math.round(14 * (Number(settings?.scale) || 1));
+  const above = pet.y + headGap - height;
+  if (above >= work.y + 8) return { x: Math.round(x), y: Math.round(above), width, height };
+  const below = pet.y + pet.height - headGap;
+  return {
+    x: Math.round(x),
+    y: Math.round(Math.min(work.y + work.height - height - 8, Math.max(work.y + 8, below))),
+    width,
+    height,
+  };
+}
+
+function positionSpeech() {
+  const win = windows.get('speech');
+  if (!win || win.isDestroyed()) return;
+  const next = speechPlacement(petBounds());
+  const now = win.getBounds();
+  if (now.x === next.x && now.y === next.y && now.width === next.width && now.height === next.height) return;
+  win.setBounds(next);
+}
+
+// 拖拽/漫游时窗口会连续移动：把气泡跟随节流到 ~30ms，避免每帧都重排窗口。
+let speechFollowTimer = null;
+function followSpeechSoon() {
+  if (speechFollowTimer) return;
+  speechFollowTimer = setTimeout(() => {
+    speechFollowTimer = null;
+    positionSpeech();
+  }, 30);
+}
+
 function showSpeech(payload) {
   const text = String(payload?.text || '').trim().slice(0, 180);
   if (!text) return false;
@@ -592,16 +678,8 @@ function showSpeech(payload) {
   };
   clearTimeout(speechTimer);
   let win = windows.get('speech');
-  if (!win || win.isDestroyed()) win = createWindow('speech', 'speech.html', { width: 300, height: 150 });
-  const pet = petBounds();
-  const display = screen.getDisplayNearestPoint({ x: pet.x + pet.width / 2, y: pet.y + pet.height / 2 });
-  const work = display.workArea;
-  const width = Math.min(360, work.width - 24);
-  const height = 150;
-  const x = Math.max(work.x + 12, Math.min(pet.x + (pet.width - width) / 2, work.x + work.width - width - 12));
-  const above = pet.y - height - 10;
-  const y = above >= work.y + 8 ? above : Math.min(work.y + work.height - height - 8, pet.y + pet.height + 10);
-  win.setBounds({ x: Math.round(x), y: Math.round(y), width, height });
+  if (!win || win.isDestroyed()) win = createWindow('speech', 'speech.html', { width: SPEECH_W, height: SPEECH_H });
+  win.setBounds(speechPlacement(petBounds()));
   win.showInactive();
   sendEvent('speech-text', currentSpeech, 'speech');
   speechTimer = setTimeout(() => {
@@ -842,6 +920,7 @@ function setScale(value) {
   const bounds = pet.getBounds();
   pet.setBounds({ ...bounds, width: Math.round(192 * settings.scale), height: Math.round(208 * settings.scale) });
   persistSettings();
+  positionSpeech();
   sendEvent('scale-changed', settings.scale);
   sendEvent('scale-changed', settings.scale, 'scale');
   emitSettings();
@@ -856,7 +935,7 @@ async function command(command, args) {
     case 'save_settings':
       settings = { ...settings, ...(args.settings || {}) };
       settings.scale = clampScale(settings.scale);
-      settings.proactive_minutes = Math.max(5, Math.min(30, Number(settings.proactive_minutes) || 8));
+      settings.proactive_minutes = Math.max(2, Math.min(30, Number(settings.proactive_minutes) || 3));
       persistSettings(); settingsChanged(); return { ...settings };
     case 'has_api_key': return Boolean(apiKey);
     case 'get_preferences':
@@ -996,6 +1075,13 @@ async function command(command, args) {
       const y = Math.max(work.y, Math.min(work.y + work.height - bounds.height, Math.round(bounds.y + Number(args.dy || 0))));
       pet.setPosition(x, y);
       return { x, y };
+    }
+    case 'drag_begin': startPetDrag(); return true;
+    case 'drag_end': endPetDrag(); return true;
+    case 'get_pet_bounds': {
+      const pet = petBounds();
+      const display = screen.getDisplayNearestPoint({ x: pet.x + pet.width / 2, y: pet.y + pet.height / 2 });
+      return { ...pet, work: display.workArea };
     }
     case 'window_clamp': return true;
     case 'hide_pet': setPetVisibility(false); return true;

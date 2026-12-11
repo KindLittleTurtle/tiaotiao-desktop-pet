@@ -52,6 +52,10 @@ window.__TAURI__ = {
       activity: '你刚回到电脑前，之前离开了约 8 分钟', category: '沟通软件'
     };
     if (command === 'list_reminders') return [];
+    if (command === 'get_pet_bounds') return {
+      x: 800, y: 600, width: 192, height: 208,
+      work: { x: 0, y: 0, width: 1920, height: 1040 }
+    };
     if (command === 'show_speech') return true;
     if (command === 'get_preferences') return {
       items: [{ id: 'p1', text: '喜欢简短清晰的舞台提醒', created_at: '2026-12-09T10:00:00+08:00', updated_at: '2026-12-09T10:00:00+08:00' }]
@@ -259,9 +263,9 @@ try {
     problems.push(`待机循环不连续: ${JSON.stringify(idleTail)}`);
   }
   const proactiveDelay = await evaluate("getAutoDelayMs()");
-  // 默认 8 分钟起，允许最多 50% 抖动，且不低于 5 分钟
-  if (proactiveDelay < 300000 || proactiveDelay >= 720000) {
-    problems.push(`主动互动间隔不在合理范围: ${proactiveDelay}ms`);
+  // 自发动作 50–120 秒一次；主动说话另由 proactive_minutes（默认 3 分钟）限流
+  if (proactiveDelay < 50000 || proactiveDelay > 120000) {
+    problems.push(`自发动作间隔不在合理范围: ${proactiveDelay}ms`);
   }
   const proactiveView = await evaluate(`(async () => {
     settings = { ...settings, ai_enabled: true, share_context: true };
@@ -336,7 +340,8 @@ try {
   if (!calls.some((call) => call.command === "show_speech" && call.args?.topic)) {
     problems.push("桌宠消息未交给独立泡泡窗口");
   }
-  if (!nativeCalls.startDragging) problems.push("拖拽未调用原生 startDragging");
+  if (!calls.some((call) => call.command === "drag_begin")) problems.push("拖拽未通知主进程进入拖拽态");
+  if (!calls.some((call) => call.command === "drag_end")) problems.push("拖拽未通知主进程收尾");
   if (!calls.some((call) => call.command === "save_position")) problems.push("拖拽结束未保存位置");
   const dragAfter = await evaluate("window.__pet.state().name");
   if (dragAfter !== "idle") problems.push(`拖拽结束后仍在 ${dragAfter}`);
@@ -883,6 +888,18 @@ try {
   if (!roamView.saved) problems.push("漫游后没有保存新位置");
   if (roamView.plan?.distance !== 240 || roamView.plan?.action !== 'tiptoe') {
     problems.push(`漫游计划没有做边界校验: ${JSON.stringify(roamView.plan)}`);
+  }
+  const edgePlan = await evaluate(`(() => {
+    const bounds = { x: 1700, y: 600, width: 192, height: 208, work: { x: 0, y: 0, width: 1920, height: 1040 } };
+    const space = window.__pet.spaceAround(bounds);
+    const planned = window.__pet.parseRoamPlan('{"move":"right","distance":120,"action":"run","say":""}', space);
+    return { space, planned };
+  })()`);
+  if (edgePlan.planned?.move !== 'left') {
+    problems.push(`贴右边时没有改成往左走: ${JSON.stringify(edgePlan)}`);
+  }
+  if (!(edgePlan.planned?.distance <= 120)) {
+    problems.push(`贴边距离没有收缩: ${JSON.stringify(edgePlan)}`);
   }
   const roamOff = await evaluate(`(async () => {
     settings = { ...settings, ai_roam: false };

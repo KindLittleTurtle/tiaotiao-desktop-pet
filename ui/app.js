@@ -22,10 +22,11 @@ let chatBusy = false;
 
 const LOOPS = new Set(['idle', 'run', 'spin', 'groove', 'sleep', 'doze', 'drag', 'tiptoe', 'sidestep']);
 const LOOP_HOLD = { run: 4200, spin: 3000, groove: 5200, sleep: 12000, doze: 9000, drag: 4000, tiptoe: 5000, sidestep: 2600 };
-const AUTO_POOL = ['wave', 'pat', 'laugh', 'cheer', 'think', 'princess_pose', 'fanservice', 'tiptoe', 'sidestep', 'spin', 'surprised'];
-// 无人打扰时的自发动作只挑轻的：抬手、发呆、摸头这类，幅度小、不闪屏。
-// 高能的舞步/饭撒/欢呼留给用户主动触发或 AI 动作标记，避免待机时一直闹。
-const AUTO_QUIET_POOL = ['think', 'pat', 'wave', 'bored', 'doze'];
+// 无人打扰时的自发动作：大部分是轻动作（抬手、发呆、摸头），偶尔来一个高能动作。
+// 高能动作只占少数，保证"有动有静"，但不再只剩五个动作循环。
+const AUTO_QUIET_POOL = ['think', 'pat', 'wave', 'bored', 'doze', 'shy', 'princess_pose', 'sidestep', 'tiptoe'];
+const AUTO_LIVELY_POOL = ['laugh', 'cheer', 'groove', 'spin', 'fanservice', 'surprised', 'jump'];
+const LIVELY_CHANCE = 0.25;
 const ZH = {
   idle: '待机', wave: '挥手', pat: '摸头', jump: '跳跃', laugh: '笑', cheer: '欢呼',
   groove: '节拍舞', princess_pose: '公主亮相', shy: '害羞', think: '思考', doze: '打盹',
@@ -181,7 +182,6 @@ let dragSaveTimer = null;
 let dragSafetyTimer = null;
 
 function bindPointer() {
-  const win = getCurrentWindow();
   let down = null;
 
   canvas.addEventListener('pointerdown', (e) => {
@@ -193,7 +193,6 @@ function bindPointer() {
       lastX: e.screenX,
       lastY: e.screenY,
       button: e.button,
-      nativeRequested: false,
     };
     down = { x: e.clientX, y: e.clientY, t: Date.now(), moved: false };
     dragging = false;
@@ -203,29 +202,18 @@ function bindPointer() {
   canvas.addEventListener('pointermove', (e) => {
     if (!pointer || !down) return;
     const total = Math.abs(e.screenX - pointer.x) + Math.abs(e.screenY - pointer.y);
-    if (!dragging && total > 6) {
+    if (!dragging && total > 4) {
       dragging = true;
       down.moved = true;
       setState('drag');
-      pointer.nativeRequested = true;
+      // 拖拽循环跑在主进程：它直接读鼠标位置，不再为每一次 pointermove 排队等 IPC。
+      invoke('drag_begin').catch(() => {});
       dragSaveTimer = setInterval(() => {
         invoke('save_position').catch(() => {});
       }, 900);
       dragSafetyTimer = setTimeout(() => {
         if (dragging) finishDrag();
       }, 30000);
-      win.startDragging().catch(() => {
-        pointer.nativeRequested = false;
-      });
-    }
-    if (!dragging) return;
-    if (pointer.nativeRequested) return;
-    const dx = Math.round(e.screenX - pointer.lastX);
-    const dy = Math.round(e.screenY - pointer.lastY);
-    if (dx || dy) {
-      pointer.lastX = e.screenX;
-      pointer.lastY = e.screenY;
-      invoke('window_move', { dx, dy }).catch(() => {});
     }
   });
 
@@ -289,6 +277,7 @@ function finishDrag() {
   dragSafetyTimer = null;
   dragging = false;
   pointer = null;
+  invoke('drag_end').catch(() => {});
   setState('idle');
   invoke('save_position').catch(() => {});
   scheduleAuto();
@@ -402,17 +391,19 @@ function scheduleAuto() {
   const wait = getAutoDelayMs();
   autoTimer = setTimeout(() => {
     if (!isInteracting() && !proactiveBusy) {
-      const name = pick(AUTO_QUIET_POOL.filter((item) => manifest.actions[item]) || AUTO_POOL);
+      const lively = Math.random() < LIVELY_CHANCE;
+      const pool = (lively ? AUTO_LIVELY_POOL : AUTO_QUIET_POOL).filter((item) => manifest.actions[item]);
+      const name = pick(pool.length ? pool : AUTO_QUIET_POOL);
       setState(name);
       proactiveBusy = true;
-      // 大部分时候只做个安静的小动作，不说话，减少打扰。
-      const talkChance = 0.35;
       const done = () => {
         proactiveBusy = false;
         // 动作本身已占掉一两秒，再歇满一轮间隔，别刚停就安排下一次
         scheduleAuto();
       };
-      if (Math.random() > talkChance) { done(); return; }
+      // 说话按"主动互动间隔"单独限流：动作可以勤一点，气泡不要跟着变密。
+      if (!proactiveDue()) { done(); return; }
+      lastProactiveAt = Date.now();
       generateProactiveLine(name)
         .then((text) => bubbleText(text, 6500, true))
         .finally(done);
@@ -422,12 +413,17 @@ function scheduleAuto() {
   }, wait);
 }
 
+let lastProactiveAt = 0;
+
+function proactiveDue() {
+  const minutes = Math.max(2, Math.min(30, Number(settings?.proactive_minutes) || 3));
+  return Date.now() - lastProactiveAt >= minutes * 60_000;
+}
+
 function getAutoDelayMs() {
-  // 待机时不要太闹：默认 8 分钟起步，最少 5 分钟；随用户持续不互动逐轮拉长。
-  const minutes = Math.max(5, Math.min(30, Number(settings?.proactive_minutes) || 8));
-  const base = minutes * 60_000;
-  const jitter = Math.random() * Math.min(base * 0.5, 180_000);
-  return base + jitter;
+  // 自发动作 50–120 秒一次：比"五分钟才动一下"有生气，也不至于一直闹。
+  // 主动说话的节奏由 proactive_minutes 控制，两者解耦。
+  return 50_000 + Math.random() * 70_000;
 }
 function isInteracting() { return dragging || pointer !== null || document.hidden; }
 
@@ -455,7 +451,49 @@ function scheduleRoam() {
   }, wait);
 }
 
-function parseRoamPlan(text) {
+let roamHistory = [];
+
+function spaceAround(bounds) {
+  if (!bounds || !bounds.work) return null;
+  const work = bounds.work;
+  return {
+    left: Math.max(0, Math.round(bounds.x - work.x)),
+    right: Math.max(0, Math.round(work.x + work.width - (bounds.x + bounds.width))),
+    up: Math.max(0, Math.round(bounds.y - work.y)),
+    down: Math.max(0, Math.round(work.y + work.height - (bounds.y + bounds.height))),
+  };
+}
+
+function freerDirection(current, space) {
+  const opposite = { left: 'right', right: 'left', up: 'down', down: 'up' }[current];
+  if (opposite && space[opposite] > space[current]) return opposite;
+  return ['left', 'right', 'up', 'down'].reduce((best, key) => (space[key] > space[best] ? key : best), 'left');
+}
+
+// 之前这里只把「方向」当字符串用：模型不知道角色在哪、两边还剩多少空间，
+// 于是它经常返回 right，角色贴着右边越走越像"只会往右跑"。
+// 现在把屏幕余量喂给模型，再在本地按可用空间把方向与距离校一遍。
+function constrainPlan(parsed, space) {
+  if (!space) return parsed;
+  const dirs = ['left', 'right', 'up', 'down'];
+  if (parsed.move !== 'none') {
+    if (!dirs.includes(parsed.move) || space[parsed.move] < 48) {
+      parsed.move = freerDirection(dirs.includes(parsed.move) ? parsed.move : 'left', space);
+    }
+    // 连续两次同向就换到另一侧有空间的方向，避免"一直往右贴边"。
+    const recent = roamHistory.slice(-2);
+    if (recent.length === 2 && recent.every((item) => item === parsed.move)) {
+      const alt = dirs.filter((dir) => dir !== parsed.move && space[dir] >= 60);
+      if (alt.length) parsed.move = pick(alt);
+    }
+    parsed.distance = Math.min(parsed.distance, Math.max(40, space[parsed.move] - 6));
+  }
+  roamHistory.push(parsed.move);
+  if (roamHistory.length > 4) roamHistory = roamHistory.slice(-4);
+  return parsed;
+}
+
+function parseRoamPlan(text, space = null) {
   const raw = String(text || '').replace(/```[a-z]*/gi, '').trim();
   const match = raw.match(/\{[\s\S]*\}/);
   if (!match) { rlog(`roam parse: 没有 JSON -> ${raw.slice(0, 120)}`); return null; }
@@ -478,7 +516,7 @@ function parseRoamPlan(text) {
       say: cleanLine(plan.say).slice(0, 24),
     };
     rlog(`roam plan: move=${parsed.move} action=${parsed.action} distance=${parsed.distance}`);
-    return parsed;
+    return constrainPlan(parsed, space);
   } catch (error) {
     rlog(`roam parse: JSON 失败 -> ${String(error).slice(0, 80)} | ${raw.slice(0, 120)}`);
     return null;
@@ -486,18 +524,33 @@ function parseRoamPlan(text) {
 }
 
 async function requestRoamPlan() {
-  const prompt = [
+  const bounds = await invoke('get_pet_bounds').catch(() => null);
+  const space = spaceAround(bounds);
+  const lines = [
     '桌面宠物自主漫游决策，不是用户发起的聊天。',
     '跳跳是活泼的跳跳公主，此刻可以决定是否在屏幕里挪一小段位置。',
+  ];
+  if (space) {
+    lines.push(
+      `屏幕可用区域：横向 ${bounds.work.x}–${bounds.work.x + bounds.work.width}，纵向 ${bounds.work.y}–${bounds.work.y + bounds.work.height}。`,
+      `跳跳当前位置 x=${Math.round(bounds.x)}, y=${Math.round(bounds.y)}，窗口 ${bounds.width}×${bounds.height}。`,
+      `四边剩余空间：左 ${space.left}px、右 ${space.right}px、上 ${space.up}px、下 ${space.down}px。`,
+      '只能朝空间足够的方向走，distance 不得超过该方向的剩余空间；左右两侧要轮换，不要一直往同一侧贴边。',
+    );
+  }
+  const last = roamHistory[roamHistory.length - 1];
+  if (last) lines.push(`上一次移动方向是 ${last}，这次换一个方向。`);
+  lines.push(
     '只输出一个 JSON 对象，不要 Markdown、不要解释：',
-    '{"move":"left|right|up|down|none","distance":40到240的整数,"action":"run|tiptoe|sidestep","say":"不超过18个字的中文或空字符串"}',
+    '{"move":"left|right|up|down|none","distance":40到200的整数,"action":"run|tiptoe|sidestep","say":"不超过18个字的中文或空字符串"}',
     '如果这会儿不适合移动，就返回 {"move":"none"}。',
-  ].join('\n');
+  );
   const reply = await invoke('ai_chat', {
-    messages: [{ role: 'user', content: prompt, attachments: [] }],
+    messages: [{ role: 'user', content: lines.join('\n') }],
+    attachments: [],
     purpose: 'proactive',
   });
-  return parseRoamPlan(reply?.text);
+  return parseRoamPlan(reply?.text, space);
 }
 
 async function performRoam(plan) {
@@ -511,7 +564,8 @@ async function performRoam(plan) {
   // 素材正面朝镜头，往左走时水平镜像，抬脚/侧倾才和方向一致。
   flipX = direction[0] < 0;
   setState(plan.action);
-  const steps = 10;
+  // 走慢一点：16 步 × 55ms ≈ 0.9 秒走完全程，小跑不再像被弹出去。
+  const steps = 16;
   for (let step = 0; step < steps; step++) {
     try {
       await invoke('window_move', {
@@ -522,7 +576,7 @@ async function performRoam(plan) {
       rlog(`window_move 失败: ${String(error?.message || error).slice(0, 80)}`);
       break;
     }
-    await new Promise((resolve) => setTimeout(resolve, 45));
+    await new Promise((resolve) => setTimeout(resolve, 55));
   }
   invoke('save_position').catch(() => {});
   if (plan.say) bubbleText(plan.say, 4200);
@@ -599,6 +653,7 @@ window.__pet = {
   generateProactiveLine,
   roamOnce,
   parseRoamPlan,
+  spaceAround,
   refreshSettings() { invoke('get_settings').then(s => { settings = s; scheduleAuto(); }); },
 };
 

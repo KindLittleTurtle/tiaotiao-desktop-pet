@@ -34,10 +34,10 @@ ACTION_VISUAL_SCALE = {
 TIAOTIAO_DURATION_MS = {
     # 跳跳是表演型角色：快动作保持利落，情绪/叙事动作要留给用户看清
     # “起势—表情—收势”，不能把 24 帧压成一闪而过。
-    "angry": 2800, "bored": 3200, "burst": 3600, "cheer": 2400,
+    "angry": 2800, "bored": 3200, "burst": 3600, "cheer": 3400,
     "cry": 3600, "doze": 2800, "drag": 2400, "fanservice": 3600,
     "groove": 2200, "idle": 5200, "jump": 1600, "laugh": 2400,
-    "pat": 2600, "princess_pose": 3400, "run": 1600, "sad": 3600,
+    "pat": 2600, "princess_pose": 3400, "run": 2200, "sad": 3600,
     "shy": 4200, "sidestep": 2400, "sleep": 4800, "spin": 3000,
     "surprised": 2400, "think": 3200, "tiptoe": 2000, "wave": 2600,
 }

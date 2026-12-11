@@ -22,7 +22,7 @@
     "cheer": {
       "row": 3,
       "frames": 24,
-      "durationMs": 2400
+      "durationMs": 3400
     },
     "cry": {
       "row": 4,
@@ -77,7 +77,7 @@
     "run": {
       "row": 14,
       "frames": 24,
-      "durationMs": 1600
+      "durationMs": 2200
     },
     "sad": {
       "row": 15,
