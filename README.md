@@ -60,6 +60,25 @@ npm run dist:linux    # Linux: AppImage + deb
 
 `.github/workflows/build.yml` 在 `v*` 标签或手动触发时，用矩阵在 `windows-latest` / `macos-latest` / `ubuntu-latest` 上各出一套安装包，并上传为构建产物。
 
+## macOS 安装提示
+
+macOS 包**没有 Apple 开发者证书**，只有构建时补的 ad-hoc 签名，也没有 notarize。首次打开可能遇到两种情况：
+
+1. **「无法验证开发者」** —— 右键点击 App →「打开」→ 再点「打开」。
+2. **「已损坏，无法打开」** —— 这是下载时附带的隔离属性 + 无证书签名导致的，执行：
+
+```bash
+xattr -cr /Applications/TiaoTiaoPet.app
+```
+
+如果仍然不行（老版本、未做 ad-hoc 签名的包），在 Gatekeeper 关闭状态下补一次本地签名：
+
+```bash
+sudo codesign --force --deep --sign - /Applications/TiaoTiaoPet.app
+```
+
+要彻底消除提示需要 Apple Developer ID（99 USD/年）并做 notarize，目前没有。
+
 ## 校验
 
 ```powershell
