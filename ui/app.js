@@ -12,6 +12,7 @@ let manifest = null;
 const actionImages = new Map();
 const actionLoading = new Map();
 let state = { name: 'idle', frame: 0, elapsed: 0, oneshot: false };
+let flipX = false;   // 左移时镜像精灵，让动作朝向跟着方向走
 let settings = null;
 let aiKeyConfigured = false;
 let autoTimer = null;
@@ -111,6 +112,7 @@ function nextIdleFrame(frame, returning) {
 
 function setState(name) {
   const m = manifest.actions[name] ? name : 'idle';
+  if (m === 'idle') flipX = false;   // 回到待机时撤销镜像，避免残留
   clearTimeout(returnTimer);
   returnTimer = null;
   state = { name: m, frame: 0, elapsed: 0, oneshot: !LOOPS.has(m), idleReturning: false };
@@ -157,6 +159,16 @@ function tick(ts) {
 function draw(m, image) {
   const sx = state.frame * CELL_W;
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
+  if (flipX) {
+    // 素材是正面朝镜头拍的，左右挪动时按方向做水平镜像，
+    // 让侧倾/抬脚朝向和移动方向一致。
+    ctx.save();
+    ctx.translate(VIEW_W, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(image, sx, 0, CELL_W, CELL_H, 0, 0, VIEW_W, VIEW_H);
+    ctx.restore();
+    return;
+  }
   ctx.drawImage(image, sx, 0, CELL_W, CELL_H, 0, 0, VIEW_W, VIEW_H);
 }
 
@@ -454,6 +466,8 @@ async function performRoam(plan) {
   if (!plan || plan.move === 'none' || !manifest.actions[plan.action]) return false;
   const direction = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[plan.move];
   if (!direction) return false;
+  // 素材正面朝镜头，往左走时水平镜像，抬脚/侧倾才和方向一致。
+  flipX = direction[0] < 0;
   setState(plan.action);
   const steps = 10;
   for (let step = 0; step < steps; step++) {
@@ -465,7 +479,10 @@ async function performRoam(plan) {
   }
   invoke('save_position').catch(() => {});
   if (plan.say) bubbleText(plan.say, 4200);
-  setTimeout(() => setState('idle'), 600);
+  setTimeout(() => {
+    flipX = false;
+    setState('idle');
+  }, 600);
   return true;
 }
 
