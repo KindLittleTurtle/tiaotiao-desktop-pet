@@ -1,0 +1,3 @@
+# 构建期脚本依赖（verify-assets.py / assets:build）
+pillow>=10.0
+numpy>=1.26
