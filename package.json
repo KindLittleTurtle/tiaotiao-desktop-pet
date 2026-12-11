@@ -12,7 +12,7 @@
   },
   "scripts": {
     "start": "electron . --no-sandbox --enable-logging",
-    "test": "node --test scripts",
+    "test": "node --test scripts/*.test.js",
     "test:ui": "node scripts/verify-ui.mjs",
     "assets:build": "python tools/split_jump_assets.py && python scripts/build-icons.py",
     "dist:win": "electron-builder --win nsis zip --x64 --publish never",
