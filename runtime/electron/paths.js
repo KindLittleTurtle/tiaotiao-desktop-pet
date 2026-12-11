@@ -24,7 +24,9 @@ function normalizeUserPath(raw, options = {}) {
   if (!value) return '';
   value = expandVariables(value, env);
   if (/^file:\/\//i.test(value)) {
-    value = decodeURIComponent(value.replace(/^file:\/\/\/?/i, ''));
+    // file:///home/a -> /home/a；file:///C:/a -> C:/a
+    value = decodeURIComponent(value.replace(/^file:\/\//i, ''));
+    value = value.replace(/^\/([A-Za-z]:)/, '$1');
   }
   value = value.replace(/\//g, path.sep);
   if (homeDir && (value === '~' || value.startsWith('~' + path.sep))) {
