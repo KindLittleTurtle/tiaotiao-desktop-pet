@@ -79,6 +79,15 @@ jobs:
       - name: Package
         run: npx electron-builder ${{ matrix.args }} --publish never
 
+      - name: Verify macOS ad-hoc signature
+        if: matrix.os == 'macos-latest'
+        run: |
+          APP=$(find dist-electron -maxdepth 2 -name '*.app' -type d | head -1)
+          echo "app: $APP"
+          test -d "$APP/Contents/_CodeSignature" || { echo "缺少 _CodeSignature"; exit 1; }
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          codesign -dv --verbose=4 "$APP" 2>&1 | grep -E 'Identifier|Signature|CDHash' || true
+
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
