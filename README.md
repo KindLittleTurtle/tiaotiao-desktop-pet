@@ -58,7 +58,18 @@ npm run dist:linux    # Linux: AppImage + deb
 
 ## 多平台 CI
 
-`.github/workflows/build.yml` 在 `v*` 标签或手动触发时，用矩阵在 `windows-latest` / `macos-latest` / `ubuntu-latest` 上各出一套安装包，并上传为构建产物。
+`.github/workflows/build.yml` 在 `v*` 标签或手动触发时，用矩阵按 **平台 × CPU 架构** 各出一套安装包：
+
+| 任务 | 运行器 | 产物 |
+| --- | --- | --- |
+| windows-x64 | `windows-latest` | NSIS 安装包 + 便携 ZIP |
+| windows-arm64 | `windows-11-arm` | NSIS 安装包 + 便携 ZIP |
+| macos-arm64 | `macos-latest`（Apple Silicon） | dmg + zip |
+| macos-x64 | `macos-latest`（交叉构建 Intel） | dmg + zip |
+| linux-x64 | `ubuntu-latest` | AppImage + deb |
+| linux-arm64 | `ubuntu-24.04-arm` | AppImage + deb |
+
+发布 job 会汇总全部产物、生成 `SHA256SUMS.txt` 再上传到 Release。所有产物都**未签名**，ad-hoc 签名也已放弃（见下面的安装提示）。
 
 ## 联网搜索
 
@@ -86,22 +97,18 @@ npm run dist:linux    # Linux: AppImage + deb
 
 ## macOS 安装提示
 
-macOS 包**没有 Apple 开发者证书**，只有构建时补的 ad-hoc 签名，也没有 notarize。首次打开可能遇到两种情况：
+macOS 包**没有 Apple 开发者证书，也没有 ad-hoc 签名**（v1.0.1 起彻底不做），也没有 notarize。首次打开可能遇到两种情况：
 
 1. **「无法验证开发者」** —— 右键点击 App →「打开」→ 再点「打开」。
-2. **「已损坏，无法打开」** —— 这是下载时附带的隔离属性 + 无证书签名导致的，执行：
+2. **「已损坏，无法打开」** —— 这是下载时附带的隔离属性导致的，执行：
 
 ```bash
-xattr -cr /Applications/TiaoTiaoPet.app
+xattr -dr com.apple.quarantine /Applications/TiaoTiaoPet.app
 ```
 
-如果仍然不行（老版本、未做 ad-hoc 签名的包），在 Gatekeeper 关闭状态下补一次本地签名：
+在 Finder 里应用显示为「跳跳公主桌宠」，但磁盘上的包名是 `TiaoTiaoPet.app`。
 
-```bash
-sudo codesign --force --deep --sign - /Applications/TiaoTiaoPet.app
-```
-
-要彻底消除提示需要 Apple Developer ID（99 USD/年）并做 notarize，目前没有。
+要彻底消除提示需要 Apple Developer ID（99 USD/年）并做 notarize，目前没有，也不打算用 ad-hoc 签名绕过。
 
 ## 校验
 

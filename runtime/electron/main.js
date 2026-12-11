@@ -28,6 +28,9 @@ const { ScheduleService } = require('./schedule-service');
 const { outputTextFromResponse, parseActionTag } = require('./ai-response');
 const { buildInstructions } = require('./persona');
 const { normalizeUserPath } = require('./paths');
+const {
+  pickInstaller, parseChecksums, isNewerVersion, mirrorUrlsFor,
+} = require('./update-assets');
 const { PetLink } = require('./pet-link');
 const {
   emptyStore: emptyPreferenceStore,
@@ -1023,8 +1026,14 @@ async function command(command, args) {
     case 'run_installer': {
       const target = String(args.path || '');
       if (!fs.existsSync(target)) throw new Error('安装包不存在');
-      const child = spawn(target, [], { detached: true, stdio: 'ignore' });
-      child.unref(); quitApp(); return true;
+      if (process.platform === 'darwin') {
+        await shell.openPath(target);
+      } else {
+        if (process.platform !== 'win32') fs.chmodSync(target, 0o755);
+        const child = spawn(target, [], { detached: true, stdio: 'ignore' });
+        child.unref();
+      }
+      quitApp(); return true;
     }
     default: throw new Error(`不支持的桌宠命令：${command}`);
   }
@@ -1039,18 +1048,65 @@ async function checkUpdate() {
   if (!response.ok) throw new Error(`检查更新失败：HTTP ${response.status}`);
   const release = await response.json();
   const version = String(release.tag_name || '').replace(/^v/i, '');
-  return { has_update: version && version !== VERSION, current: VERSION, latest: version, version, notes: release.body || '', url: release.html_url || '', sha256: null, mirror_urls: [] };
+  const assets = Array.isArray(release.assets) ? release.assets : [];
+  const installer = pickInstaller(assets, { platform: process.platform, arch: process.arch, version });
+  let sha256 = null;
+  if (installer && installer.url) {
+    const sums = assets.find((asset) => asset && asset.name === 'SHA256SUMS.txt');
+    if (sums?.browser_download_url) {
+      try {
+        const sumsResponse = await fetch(sums.browser_download_url, {
+          headers: { 'User-Agent': 'tiaotiao-desktop-pet' },
+          signal: AbortSignal.timeout(15_000),
+        });
+        if (sumsResponse.ok) sha256 = parseChecksums(await sumsResponse.text()).get(installer.name) || null;
+      } catch (error) {
+        log('Update checksums unavailable', error.message);
+      }
+    }
+  }
+  const mirrorUrls = installer?.url
+    ? mirrorUrlsFor(installer.url, String(settings.download_mirror || 'auto'))
+    : [];
+  return {
+    has_update: isNewerVersion(version, VERSION),
+    current: VERSION,
+    latest: version,
+    version,
+    notes: release.body || '',
+    url: installer?.url || release.html_url || '',
+    asset_name: installer?.name || '',
+    sha256,
+    mirror_urls: mirrorUrls,
+  };
 }
 
 async function downloadUpdate(args) {
-  const response = await fetch(String(args.url || ''), { signal: AbortSignal.timeout(120_000) });
-  if (!response.ok) throw new Error(`下载失败：HTTP ${response.status}`);
-  const bytes = Buffer.from(await response.arrayBuffer());
-  const hash = crypto.createHash('sha256').update(bytes).digest('hex');
-  if (args.expectedSha256 && hash !== String(args.expectedSha256).toLowerCase()) throw new Error('SHA256 校验失败');
-  const target = path.join(app.getPath('temp'), `TiaoTiaoPet-${Date.now()}.exe`);
-  fs.writeFileSync(target, bytes);
-  return { path: target, sha256: hash, size: bytes.length };
+  const urls = (Array.isArray(args.mirrorUrls) ? args.mirrorUrls : [])
+    .map((item) => String(item || ''))
+    .filter(Boolean);
+  if (!urls.length) throw new Error('没有可用的下载地址');
+  const expected = String(args.expectedSha256 || '').toLowerCase();
+  if (!expected) throw new Error('缺少 SHA256，拒绝下载未校验的安装包');
+  let lastError = null;
+  for (const url of urls) {
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(180_000) });
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
+      const bytes = Buffer.from(await response.arrayBuffer());
+      const hash = crypto.createHash('sha256').update(bytes).digest('hex');
+      if (hash !== expected) throw new Error(`SHA256 校验失败（${hash.slice(0, 12)}…）`);
+      const name = decodeURIComponent(new URL(url).pathname.split('/').pop() || '');
+      const ext = path.extname(name) || '.bin';
+      const target = path.join(app.getPath('temp'), `TiaoTiaoPet-${Date.now()}${ext}`);
+      fs.writeFileSync(target, bytes);
+      return { path: target, sha256: hash, size: bytes.length, name };
+    } catch (error) {
+      lastError = error;
+      log('Update download failed', `${url} ${error.message}`);
+    }
+  }
+  throw new Error(`下载失败：${lastError?.message || '未知错误'}`);
 }
 
 function windowAction({ label, action, value }) {
