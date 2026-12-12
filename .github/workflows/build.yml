@@ -83,6 +83,10 @@ jobs:
           python-version: "3.11"
           cache: pip
 
+      - name: Verify release version
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: node -e "require('node:assert').strictEqual(process.env.GITHUB_REF_NAME, 'v' + require('./package.json').version)"
+
       - name: Install dependencies
         run: npm ci
 
@@ -143,40 +147,36 @@ jobs:
       - name: Generate checksums
         run: |
           cd release
-          sha256sum * | tee SHA256SUMS.txt
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            test "$(find . -type f ! -name '*.blockmap' | wc -l)" -eq 12
+          fi
+          sha256sum * > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
 
       - name: Create release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ github.ref_name }}
-          name: 跳跳公主桌宠 ${{ github.ref_name }}
+          name: 跳跳公主桌宠 · 独立版停止维护 ${{ github.ref_name }}
           draft: false
-          generate_release_notes: true
+          make_latest: true
+          fail_on_unmatched_files: true
           body: |
-            ## 安装包（按 CPU 架构选）
+            **跳跳公主独立版 1.0.4 是最后一个维护版本。** 已安装的程序仍可使用，后续功能和修复集中在[大湾鸡桌宠多形象版](https://github.com/KindLittleTurtle/dawanji-desktop-pet)。
 
-            | 平台 | 文件 | 适用机器 |
+            [下载多形象版](https://github.com/KindLittleTurtle/dawanji-desktop-pet/releases/latest) · [查看迁移说明](https://github.com/KindLittleTurtle/dawanji-desktop-pet#迁移说明)
+
+            多形象版可以只显示一只桌宠。请单独安装，保留原版数据，按需重新设置 AI 和日程。原有设置不会自动迁移。
+
+            本次更新将跳跳的角色设定改为 JSON，补齐无动作回复气泡与移动后的本地台词，支持按上下文设置较大的输出上限，处理截断回复，聊天期间暂停主动搭话和漫游。控制台新增多形象版下载入口。
+
+            | 系统 | 安装包 | 便携包 |
             | --- | --- | --- |
-            | Windows | `TiaoTiaoPet-*-win-x64.exe` / `.zip` | Intel / AMD 64 位 |
-            | Windows | `TiaoTiaoPet-*-win-arm64.exe` / `.zip` | 骁龙 X 等 Windows on ARM |
-            | macOS | `TiaoTiaoPet-*-mac-arm64.dmg` / `.zip` | Apple Silicon（M 系列） |
-            | macOS | `TiaoTiaoPet-*-mac-x64.dmg` / `.zip` | Intel Mac |
-            | Linux | `TiaoTiaoPet-*-linux-x86_64.AppImage` / `-linux-amd64.deb` | x86_64 |
-            | Linux | `TiaoTiaoPet-*-linux-arm64.AppImage` / `-linux-arm64.deb` | arm64 |
+            | Windows | EXE | ZIP |
+            | macOS | DMG | ZIP |
+            | Linux | DEB | AppImage |
 
-            每个文件都在同目录的 `SHA256SUMS.txt` 里有校验值。
+            Intel 或 AMD 电脑请选择 x64（Linux 也可能标为 x86_64 或 amd64），Apple 芯片或 Windows on Arm 请选择 arm64。
 
-            ## 未签名说明
-
-            所有产物都**未做代码签名**（ad-hoc 签名也已放弃），首次打开会被系统拦截：
-
-            - **macOS**：把应用拖进「应用程序」后执行一次
-              `xattr -dr com.apple.quarantine "/Applications/TiaoTiaoPet.app"`
-              再打开（Finder 里显示为「跳跳公主桌宠」）。或右键 → 打开 → 再点「打开」。
-            - **Windows**：SmartScreen 选「更多信息」→「仍要运行」。
-            - **Linux**：AppImage 需要 `chmod +x` 后再运行。
-
-            ## 说明
-
-            只在启用 AI 时才会联网，请求发往你自己填写的模型接口；密钥只保存在本机，由系统凭据加密。启用 AI 会按你的服务商价格产生费用，程序不代扣。
+            安装包未签名。下载后可用 SHA256SUMS.txt 校验。启用在线模型后，消息和选中的附件会发送给你配置的服务商，费用取决于所选服务。
           files: release/*

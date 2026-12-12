@@ -1,13 +1,13 @@
-// Builds the system instructions for every AI request. Chat gets the full
-// character sheet; proactive bubbles and quick reactions get the short brief
-// so background calls stay cheap. The text is trimmed to the configured
-// context budget so a small context setting cannot overflow the request.
+const { roleContext, tokenEstimate } = require('../role-context');
+const character = require('../../assets/character.json');
+const { proactiveBrief } = require('../../assets/character-brief.json');
+
 const DEFAULT_PERSONA = '你正在扮演桌面宠物“跳跳公主”，使用中文自然回应。';
 
-function personaFor(purpose, characterDoc, characterBrief) {
-  if (purpose === 'test') return '';
-  if (purpose === 'chat' || purpose === 'group') return characterDoc || characterBrief || '';
-  return characterBrief || '';
+function conversationTopic(messages) {
+  if (!Array.isArray(messages)) return '';
+  return messages.filter(message => message?.role === 'user' && typeof message.content === 'string')
+    .slice(-2).map(message => message.content).join('\n');
 }
 
 function userCallLine(userCall, userGender) {
@@ -53,16 +53,11 @@ function groupChatLine(peers) {
   ].join('');
 }
 
-function buildInstructions({ purpose, contextTokens, maxOutputTokens, characterDoc = '', characterBrief = '', preferences = [], userCall = '', userGender = 'unspecified', peers = [], webSearch = false }) {
-  const persona = personaFor(purpose, characterDoc, characterBrief);
+function buildInstructions({ purpose, contextTokens, maxOutputTokens, messages = [], characterDoc = '', characterBrief = '',
+  preferences = [], userCall = '', userGender = 'unspecified', peers = [], webSearch = false }) {
   const context = Number(contextTokens) || 32768;
   const output = Number(maxOutputTokens) || 512;
-  const budget = Math.max(600, Math.floor((context - output - 512) * 1.2));
-  const trimmed = persona.slice(0, budget);
-  return [
-    trimmed
-      ? `以下是跳跳公主的角色设定，回答必须始终符合：\n${trimmed}`
-      : DEFAULT_PERSONA,
+  const rules = [
     purpose === 'test' ? '' : userCallLine(userCall, userGender),
     purpose === 'group' ? groupChatLine(peers) : '',
     purpose === 'chat' || purpose === 'group' ? searchLine(webSearch) : '',
@@ -79,6 +74,16 @@ function buildInstructions({ purpose, contextTokens, maxOutputTokens, characterD
       : '',
     `最多输出 ${output} tokens。`,
   ].filter(Boolean).join('\n');
+  if (purpose === 'test') return `${DEFAULT_PERSONA}\n${rules}`;
+
+  const dialogue = purpose === 'chat' || purpose === 'group';
+  const topic = dialogue ? conversationTopic(messages) : '';
+  const heading = '以下是跳跳公主的角色设定，回答必须始终符合：';
+  const remaining = context - output - tokenEstimate(`${heading}\n${rules}\n`);
+  const budget = Math.max(0, Math.min(dialogue ? 6600 : 560, Math.max(remaining - 512, Math.floor(remaining * 0.65))));
+  const profile = { ...character, proactiveBrief, persona: dialogue ? characterDoc : characterBrief };
+  const persona = roleContext(profile, topic, budget, [], !dialogue);
+  return persona ? `${heading}\n${persona}\n${rules}` : `${DEFAULT_PERSONA}\n${rules}`;
 }
 
 module.exports = { buildInstructions, DEFAULT_PERSONA, userCallLine, groupChatLine, searchLine };

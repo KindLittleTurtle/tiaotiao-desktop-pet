@@ -73,6 +73,7 @@ window.tiaotiao = {
       ] };
       return window.__chat;
     }
+    if (command === 'auto_generation') return 0;
     if (command === 'ai_chat') {
       const roamPrompt = String(args?.messages?.[0]?.content || '').includes('自主漫游决策');
       if (roamPrompt) return {
@@ -804,6 +805,7 @@ try {
       moves: moves.length,
       dx: Math.round(moves.reduce((sum, call) => sum + Number(call.args?.dx || 0), 0)),
       saved: window.__calls.some((call) => call.command === 'save_position'),
+      speech: window.__calls.find((call) => call.command === 'show_speech')?.args.text,
       plan: window.__pet.parseRoamPlan('{"move":"left","distance":9999,"action":"tiptoe","say":"走啦"}')
     };
   })()`);
@@ -811,6 +813,7 @@ try {
     problems.push(`AI 漫游没有按计划移动: ${JSON.stringify(roamView)}`);
   }
   if (!roamView.saved) problems.push("漫游后没有保存新位置");
+  if (roamView.speech !== '去那边看看') problems.push('漫游完成后没有显示计划中的气泡');
   if (roamView.plan?.distance !== 240 || roamView.plan?.action !== 'tiptoe') {
     problems.push(`漫游计划没有做边界校验: ${JSON.stringify(roamView.plan)}`);
   }

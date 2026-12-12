@@ -1,3 +1,5 @@
+const { decodeReply } = require('./reply');
+
 function outputTextFromResponse(payload) {
   if (typeof payload?.output_text === 'string' && payload.output_text.trim()) {
     return payload.output_text.trim();
@@ -68,4 +70,15 @@ function parseActionTag(text, allowedActions) {
   return { text: source.replace(/[ \t]{2,}/g, ' ').trim(), action };
 }
 
-module.exports = { outputTextFromResponse, parseActionTag, ACTION_NAMES };
+function parseModelReply(raw, allowedActions, purpose) {
+  // Roaming has its own JSON schema, parsed by parseRoamPlan in the renderer.
+  if (purpose === 'roam') return { text: raw, action: null };
+  const structured = purpose === 'proactive' || /^(?:```(?:json)?\s*)?\{\s*"(?:text|action|tool|memory)"/i.test(raw.trim());
+  const reply = structured ? decodeReply(raw) : { text: raw };
+  const parsed = parseActionTag(reply.text.replace(/\[\s*action\s*[:：][^\]\n]*$/i, ''), allowedActions);
+  if (!parsed.text) throw new Error('模型回复不完整，请重试或调高最大输出。');
+  if (!parsed.action && allowedActions.has(reply.action)) parsed.action = reply.action;
+  return parsed;
+}
+
+module.exports = { outputTextFromResponse, parseActionTag, parseModelReply, ACTION_NAMES };

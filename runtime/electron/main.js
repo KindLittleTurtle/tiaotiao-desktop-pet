@@ -1,5 +1,6 @@
 const fs = require('fs');
 const path = require('path');
+const { ChatPause, chatBubbleText } = require('./reply');
 const bootstrapLogPath = path.join(process.env.TEMP || process.cwd(), 'tiaotiao-electron-startup.log');
 let bootstrapProfileDir = null;
 
@@ -25,7 +26,7 @@ const {
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { ScheduleService } = require('./schedule-service');
-const { outputTextFromResponse, parseActionTag, ACTION_NAMES } = require('./ai-response');
+const { outputTextFromResponse, parseModelReply, ACTION_NAMES } = require('./ai-response');
 const { buildInstructions } = require('./persona');
 const { normalizeUserPath } = require('./paths');
 const { needsSizeReset, expectedPetSize } = require('./pet-size');
@@ -92,12 +93,18 @@ let scheduleService;
 let apiKey = '';
 let preferenceStore = emptyPreferenceStore();
 let lastAiActionAt = 0;
-let characterDoc = '';
-let characterBrief = '';
 let chat = { revision: 0, messages: [], pending: false, error: '' };
 let pendingPanelTab = '';
 let singleInstanceBlocked = false;
 const windows = new Map();
+let panelChat = false;
+const chatPause = new ChatPause(() => chat.pending || windows.get('chat')?.isFocused() ||
+  (panelChat && windows.get('panel')?.isFocused()));
+function enterChat(message = false) {
+  if (message) chatPause.message();
+  else chatPause.enter();
+  if (currentSpeech?.proactive) hideSpeech();
+}
 
 function resolveUserDataDir() {
   const candidates = [
@@ -302,6 +309,9 @@ function createWindow(label, file, options) {
     },
   });
   windows.set(label, win);
+  win.on('focus', () => {
+    if (label === 'chat' || (label === 'panel' && panelChat)) enterChat();
+  });
   win.setMenu(null);
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.loadFile(path.join(UI_DIR, file));
@@ -601,6 +611,7 @@ function openUtility(kind) {
   const [label, file, width, height] = config;
   let win = windows.get(label);
   if (!win || win.isDestroyed()) win = createWindow(label, file, { width, height });
+  if (win.isMinimized()) win.restore();
   win.center();
   win.show();
   win.focus();
@@ -662,6 +673,7 @@ function followSpeechSoon() {
 }
 
 function showSpeech(payload) {
+  if (payload?.proactive && chatPause.blocked(payload.generation)) return false;
   const text = String(payload?.text || '').trim().slice(0, 180);
   if (!text) return false;
   if (settings?.hidden) {
@@ -670,6 +682,8 @@ function showSpeech(payload) {
   }
   currentSpeech = {
     text,
+    chat: payload.chat === true,
+    proactive: payload.proactive === true,
     topic: String(payload.topic || text),
     duration_ms: Math.max(1200, Math.min(30_000, Number(payload.durationMs ?? payload.duration_ms) || 9000)),
   };
@@ -769,16 +783,27 @@ function buildChatMessages(messages, instructions) {
   return result;
 }
 
+function checkTokenBudget(context, output) {
+  if (!Number.isInteger(context) || context < 1024 || context > 2_000_000) {
+    throw new Error('上下文范围为 1024 到 2,000,000 tokens。');
+  }
+  if (!Number.isInteger(output) || output < 64 || output > context - 512) {
+    throw new Error(`最大输出范围为 64 到 ${(context - 512).toLocaleString('zh-CN')} tokens，需为输入预留至少 512 tokens。`);
+  }
+}
+
 async function requestAi(messages, purpose, overrides = {}) {
   const key = String(overrides.key || apiKey || '').trim();
   if (!key) throw new Error('请先在 AI 设置中保存 API Key');
   const model = String(overrides.model || settings.ai_model || '').trim();
   if (!model) throw new Error('请先设置模型名称');
   const base = String(overrides.base || settings.ai_base_url || DEFAULT_SETTINGS.ai_base_url).trim();
-  const context = Math.max(1024, Math.min(2_000_000, Number(overrides.contextTokens || settings.ai_context_tokens) || 32768));
-  const output = Math.max(64, Math.min(32768, Number(overrides.maxOutputTokens || settings.ai_max_output_tokens) || 512, context - 512));
+  const context = Number(overrides.contextTokens ?? settings.ai_context_tokens);
+  const configuredOutput = Number(overrides.maxOutputTokens ?? settings.ai_max_output_tokens);
+  checkTokenBudget(context, configuredOutput);
+  const output = ['proactive', 'roam'].includes(purpose) ? Math.min(configuredOutput, 512) : configuredOutput;
   const instructions = buildInstructions({
-    purpose, contextTokens: context, maxOutputTokens: output, characterDoc, characterBrief,
+    purpose, contextTokens: context, maxOutputTokens: output, messages,
     preferences: purpose === 'chat' ? preferencePromptItems(preferenceStore) : [],
     userCall: settings.user_call || '',
     userGender: settings.user_gender || 'unspecified',
@@ -829,7 +854,7 @@ async function requestAi(messages, purpose, overrides = {}) {
   const rawText = outputTextFromResponse(result.json);
   if (!rawText) throw new Error('AI 没有返回可显示的文字');
 
-  const parsed = parseActionTag(rawText, ALLOWED_ACTIONS);
+  const parsed = parseModelReply(rawText, ALLOWED_ACTIONS, purpose);
   let text = parsed.text;
   let remembered = [];
   if (purpose === 'chat') {
@@ -935,15 +960,20 @@ async function sendChatMessage(args) {
   if (!settings.ai_supports_images && attachments.some((item) => item?.kind === 'image')) {
     throw new Error('当前模型未启用图像输入，请先移除图片');
   }
+  enterChat(true);
   const turn = appendChatMessage({ role: 'user', content: text || '请查看我提供的附件。', attachments }, { pending: true, error: '' });
   try {
     const result = await requestAi(turn.messages, 'chat');
-    return appendChatMessage({
+    const updated = appendChatMessage({
       role: 'assistant', content: result.text, remembered: result.remembered,
       actionLabel: playChatAction(result.action),
     }, { pending: false });
+    showSpeech({ text: chatBubbleText(result.text), chat: true });
+    return updated;
   } catch (error) {
     return updateChat({ pending: false, error: cleanText(error.message) || '对话请求失败' });
+  } finally {
+    chatPause.message();
   }
 }
 
@@ -953,6 +983,10 @@ async function command(command, args) {
     case 'pet_manifest': return manifest;
     case 'get_settings': return { ...settings };
     case 'save_settings':
+      if (args.settings?.ai_context_tokens !== undefined || args.settings?.ai_max_output_tokens !== undefined) {
+        checkTokenBudget(args.settings.ai_context_tokens ?? settings.ai_context_tokens,
+          args.settings.ai_max_output_tokens ?? settings.ai_max_output_tokens);
+      }
       settings = { ...settings, ...(args.settings || {}) };
       settings.scale = clampScale(settings.scale);
       settings.proactive_minutes = Math.max(2, Math.min(30, Number(settings.proactive_minutes) || 3));
@@ -988,6 +1022,11 @@ async function command(command, args) {
     }
     case 'get_desktop_context': return desktopContext();
     case 'get_chat': return chat;
+    case 'panel_chat':
+      panelChat = args.active === true;
+      if (panelChat && windows.get('panel')?.isFocused()) enterChat();
+      return true;
+    case 'auto_generation': return chatPause.blocked() ? null : chatPause.generation;
     case 'send_chat': return sendChatMessage(args);
     case 'clear_chat':
       if (chat.pending) throw new Error('请等跳跳回复后再清空对话');
@@ -1062,6 +1101,7 @@ async function command(command, args) {
       persistSettings(); emitSettings(); return true;
     case 'save_position': savePosition(); return true;
     case 'window_move': {
+      if (args.generation !== undefined && chatPause.blocked(args.generation)) return false;
       const pet = ensurePetWindow();
       const bounds = pet.getBounds();
       const display = screen.getDisplayNearestPoint({ x: bounds.x + bounds.width / 2, y: bounds.y + bounds.height / 2 });
@@ -1086,6 +1126,7 @@ async function command(command, args) {
     case 'clear_current_speech': hideSpeech(); return true;
     case 'show_pet_menu': showPetContextMenu(); return true;
     case 'app_version': return VERSION;
+    case 'open_successor': return shell.openExternal('https://github.com/KindLittleTurtle/dawanji-desktop-pet/releases/latest');
     case 'play_action': {
       const action = ALLOWED_ACTIONS.has(args.action) && manifest.actions[args.action] ? args.action : 'idle';
       sendEvent('do-action', { action }, 'pet');
@@ -1094,7 +1135,7 @@ async function command(command, args) {
     case 'open_panel': openPanel(args.kind || 'action'); return true;
     case 'open_chat_from_speech': {
       const topic = String(args.topic || currentSpeech?.topic || '').trim();
-      if (currentSpeech && topic) appendChatMessage({ role: 'assistant', content: topic });
+      if (currentSpeech && !currentSpeech.chat && topic) appendChatMessage({ role: 'assistant', content: topic });
       hideSpeech();
       return openUtility('chat');
     }
@@ -1215,8 +1256,6 @@ app.whenReady().then(() => {
     manifest = JSON.parse(fs.readFileSync(path.join(ASSET_DIR, 'pet.json'), 'utf8'));
     settings = { ...DEFAULT_SETTINGS, ...readJson('settings.json', {}) };
     settings.scale = clampScale(settings.scale);
-    try { characterDoc = fs.readFileSync(path.join(ASSET_DIR, 'character.md'), 'utf8'); } catch (_) {}
-    try { characterBrief = fs.readFileSync(path.join(ASSET_DIR, 'character-brief.md'), 'utf8'); } catch (_) {}
     loadApiKey();
     preferenceStore = maintainPreferences(loadPreferences(userDataDir));
     scheduleService = new ScheduleService(path.join(userDataDir, 'reminders.json'));

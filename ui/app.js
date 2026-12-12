@@ -323,13 +323,13 @@ function openPanel(kind) {
 }
 
 // All speech is rendered in the dedicated, taskbar-free speech window.
-function bubbleText(text, ms, proactive = false) {
+function bubbleText(text, ms, proactive = false, generation) {
   if (!text) return '';
   invoke('show_speech', {
     text,
     topic: String(text),
     durationMs: ms || 3000,
-    proactive,
+    proactive, generation,
   }).catch((error) => console.error('独立气泡显示失败', error));
   return text;
 }
@@ -378,7 +378,9 @@ function scheduleAuto() {
   const on = !settings || settings.auto_interact !== false;
   if (!on || settings?.hidden) return;
   const wait = getAutoDelayMs();
-  autoTimer = setTimeout(() => {
+  autoTimer = setTimeout(async () => {
+    const generation = await invoke('auto_generation').catch(() => null);
+    if (generation === null) { scheduleAuto(); return; }
     if (!isInteracting() && !proactiveBusy) {
       const lively = Math.random() < LIVELY_CHANCE;
       const pool = (lively ? AUTO_LIVELY_POOL : AUTO_QUIET_POOL).filter((item) => manifest.actions[item]);
@@ -394,7 +396,7 @@ function scheduleAuto() {
       if (!proactiveDue()) { done(); return; }
       lastProactiveAt = Date.now();
       generateProactiveLine(name)
-        .then((text) => bubbleText(text, 6500, true))
+        .then((text) => bubbleText(text, 6500, true, generation))
         .finally(done);
       return;
     }
@@ -502,7 +504,7 @@ function parseRoamPlan(text, space = null) {
       move,
       distance: Math.max(40, Math.min(240, Math.round(Number(plan.distance) || 120))),
       action,
-      say: cleanLine(plan.say).slice(0, 24),
+      say: typeof plan.say === 'string' && !/[{}`]|\[action:/i.test(plan.say) ? cleanLine(plan.say).slice(0, 24) : '',
     };
     rlog(`roam plan: move=${parsed.move} action=${parsed.action} distance=${parsed.distance}`);
     return constrainPlan(parsed, space);
@@ -531,18 +533,18 @@ async function requestRoamPlan() {
   if (last) lines.push(`上一次移动方向是 ${last}，这次换一个方向。`);
   lines.push(
     '只输出一个 JSON 对象，不要 Markdown、不要解释：',
-    '{"move":"left|right|up|down|none","distance":40到200的整数,"action":"run|tiptoe|sidestep","say":"不超过18个字的中文或空字符串"}',
+    '{"move":"left|right|up|down|none","distance":40到200的整数,"action":"run|tiptoe|sidestep","say":"走完后说的一句俏皮短话，18字内，不提方向或坐标"}',
     '如果这会儿不适合移动，就返回 {"move":"none"}。',
   );
   const reply = await invoke('ai_chat', {
     messages: [{ role: 'user', content: lines.join('\n') }],
     attachments: [],
-    purpose: 'proactive',
+    purpose: 'roam',
   });
   return parseRoamPlan(reply?.text, space);
 }
 
-async function performRoam(plan) {
+async function performRoam(plan, generation) {
   if (!plan || plan.move === 'none' || !manifest.actions[plan.action]) {
     rlog(`skip perform (plan=${JSON.stringify(plan)} hasAction=${!!manifest.actions[plan?.action]})`);
     return false;
@@ -555,26 +557,34 @@ async function performRoam(plan) {
   setState(plan.action);
   // 走慢一点：16 步 × 55ms ≈ 0.9 秒走完全程，小跑不再像被弹出去。
   const steps = 16;
+  let completed = false;
   for (let step = 0; step < steps; step++) {
+    if (dragging || settings.hidden || settings.ai_roam === false || settings.ai_enabled === false) break;
     try {
-      await invoke('window_move', {
+      const position = await invoke('window_move', {
+        generation,
         dx: direction[0] * plan.distance / steps,
         dy: direction[1] * plan.distance / steps,
       });
+      if (position === false) break;
     } catch (error) {
       rlog(`window_move 失败: ${String(error?.message || error).slice(0, 80)}`);
       break;
     }
     await new Promise((resolve) => setTimeout(resolve, 55));
+    completed = step === steps - 1;
   }
   invoke('save_position').catch(() => {});
-  if (plan.say) bubbleText(plan.say, 4200);
+  if (completed && !dragging && !settings.hidden && settings.ai_roam !== false && settings.ai_enabled !== false) {
+    lastProactiveAt = Date.now();
+    bubbleText(plan.say || autoLine(plan.action), 4200, true, generation);
+  }
   rlog('done');
   setTimeout(() => {
     flipX = false;
-    setState('idle');
+    if (state.name === plan.action) setState('idle');
   }, 600);
-  return true;
+  return completed;
 }
 
 async function roamOnce() {
@@ -587,8 +597,11 @@ async function roamOnce() {
   }
   roamBusy = true;
   try {
+    const generation = await invoke('auto_generation');
+    if (generation === null) return false;
     const plan = await requestRoamPlan();
-    return await performRoam(plan);
+    if (await invoke('auto_generation') !== generation) return false;
+    return await performRoam(plan, generation);
   } catch (error) {
     rlog(`roamOnce 异常: ${String(error?.message || error).slice(0, 120)}`);
     return false;

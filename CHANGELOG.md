@@ -1,5 +1,15 @@
 # 变更记录
 
+## 1.0.4 · 2026-12-13
+
+**跳跳公主独立版 1.0.4 是最后一个维护版本。** 已安装的程序仍可使用，后续功能和修复集中在[大湾鸡桌宠多形象版](https://github.com/KindLittleTurtle/dawanji-desktop-pet)。
+
+[下载多形象版](https://github.com/KindLittleTurtle/dawanji-desktop-pet/releases/latest) · [查看迁移说明](https://github.com/KindLittleTurtle/dawanji-desktop-pet#迁移说明)
+
+多形象版可以只显示一只桌宠。请单独安装，保留原版数据，按需重新设置 AI 和日程。原有设置不会自动迁移。
+
+本次更新将跳跳的角色设定改为 JSON，补齐无动作回复气泡与移动后的本地台词，支持按上下文设置较大的输出上限，处理截断回复，聊天期间暂停主动搭话和漫游。控制台新增多形象版下载入口。
+
 ## 1.0.3（2026-12-12）
 
 - 控制台和独立聊天窗口使用同一套聊天界面，共享本次运行的消息，支持 Markdown、附件和两端同步清空。点击桌宠气泡可从任一窗口继续话题。

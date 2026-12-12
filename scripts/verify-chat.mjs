@@ -117,15 +117,41 @@ try {
       return result;
     };
   })()`);
+  await panel(`document.querySelector('[data-tab="settings"]').click()`);
+  await waitFor(() => panel("document.getElementById('setModel').value === 'local-chat-fixture'"), '加载模型设置');
+  await panel(`document.getElementById('setContextTokens').value='1M';
+    document.getElementById('setMaxOutputTokens').value='384k';
+    document.getElementById('btnSaveAll').click()`);
+  await waitFor(() => panel("document.getElementById('saveTip').textContent.includes('已保存')"), '大上下文设置保存');
+  const saved = await panel("window.tiaotiao.invoke('get_settings')");
+  assert.equal(saved.ai_context_tokens, 1048576);
+  assert.equal(saved.ai_max_output_tokens, 393216);
+  await panel("window.tiaotiao.invoke('save_api_key', { key: 'local-test-key' })");
+  const initialGeneration = await pet("window.tiaotiao.invoke('auto_generation')");
+  assert.notEqual(initialGeneration, null);
+  await pet("window.tiaotiao.invoke('save_settings',{settings:{ai_roam:true}})");
+  await waitFor(() => pet("settings.ai_roam === true"), '开启漫游');
+  replies.unshift('{"move":"left","distance":90,"action":"tiptoe","say":"快看我的小碎步！"}');
+  assert.equal(await pet("window.__pet.roamOnce()"), true);
+  const walkSpeech = await renderer('speech');
+  await waitFor(() => walkSpeech("document.getElementById('text')?.textContent === '快看我的小碎步！'"), '漫游模型气泡');
+  replies.unshift('{"move":"right","distance":90,"action":"tiptoe","say":""}');
+  assert.equal(await pet("window.__pet.roamOnce()"), true);
+  await waitFor(() => walkSpeech("document.getElementById('text')?.textContent.includes('小碎步，路过') || document.getElementById('text')?.textContent.includes('脚尖轻轻')"), '漫游本地气泡');
+  assert.equal(requests.length, 2);
+  requests.length = 0;
   await panel(`(async () => {
-    await window.tiaotiao.invoke('save_api_key', { key: 'local-test-key' });
     document.querySelector('[data-tab="ai"]').click();
     const input = document.querySelector('#pane-ai textarea');
-    input.value = '请挥手';
+    input.value = '直拍拍糊了，请挥手';
     document.getElementById('send').click();
   })()`);
   await waitFor(() => panel("document.querySelector('#pane-ai').textContent.includes('接住挥手')"), '控制台收到回复');
   await waitFor(() => pet("window.__drawnActions.has('wave.webp')"), '桌宠画布实际绘出挥手');
+  assert.equal(await pet("window.tiaotiao.invoke('auto_generation')"), null);
+  assert.equal(await pet("window.__pet.roamOnce()"), false);
+  const firstSpeech = await renderer('speech');
+  await waitFor(() => firstSpeech("document.getElementById('text')?.textContent === '接住挥手'"), '跳跳单聊气泡去除 Markdown');
   await panel("document.getElementById('aiOpenWindow').click()");
   const chat = await renderer('chat');
   await waitFor(() => chat("document.querySelector('.message-list strong')?.textContent === '接住挥手'"), '独立窗口继承控制台的回复与 Markdown');
@@ -135,20 +161,39 @@ try {
   await waitFor(() => pet("window.__pet.state().name === 'idle'"), '挥手后恢复待机');
   await chat(`(async () => {
     await window.tiaotiao.invoke('save_settings', { settings: { ai_api_style: 'chat' } });
-    document.getElementById('input').value = '请欢呼';
+    document.getElementById('input').value = '和四眼跳双鸡舞，请欢呼';
     document.getElementById('send').click();
   })()`);
   await waitFor(() => panel("document.querySelector('#pane-ai .message-list').textContent.includes('我来欢呼')"), '独立窗口回复同步回控制台');
   await waitFor(() => pet("window.__drawnActions.has('cheer.webp')"), '桌宠画布实际绘出欢呼');
+  assert.match(requests[0].body.instructions, /收住的时候我多停一拍/);
+  assert.equal(requests[0].body.max_output_tokens, 393216);
+  assert.equal(requests[1].body.max_tokens, 393216);
+  assert.match(requests[1].body.messages[0].content, /星际鸡的四眼/);
+  for (const instructions of [requests[0].body.instructions, requests[1].body.messages[0].content]) {
+    assert.match(instructions, /公主架子，通常只能端住一拍/);
+    assert.doesNotMatch(instructions, /审核稿|待确认的公开信息|资料来源|白纱裙/);
+  }
   assert.deepEqual(requests.map(({ url }) => url), ['/responses', '/chat/completions']);
-  assert.deepEqual(requests[1].body.messages.slice(1).map(({ content }) => content), ['请挥手', '**接住挥手**', '请欢呼']);
+  assert.deepEqual(requests[1].body.messages.slice(1).map(({ content }) => content), ['直拍拍糊了，请挥手', '**接住挥手**', '和四眼跳双鸡舞，请欢呼']);
 
   await waitFor(() => pet("window.__pet.state().name === 'idle'"), '欢呼后恢复待机');
   await chat("document.getElementById('input').value = '继续聊天'; document.getElementById('send').click()");
   await waitFor(() => chat("document.querySelector('.message-list').textContent.includes('普通文字')"), '未知动作的正常回复');
   assert.equal(await pet("window.__pet.state().name"), 'idle');
   assert.equal(await chat("document.querySelector('.message-list').textContent.includes('[action:')"), false);
-  await pet("window.tiaotiao.invoke('show_speech', { text: '这是气泡话题', durationMs: 5000 })");
+  const plain = await renderer('speech');
+  await waitFor(() => plain("document.getElementById('text')?.textContent === '普通文字。'"), '无动作回复也要弹气泡');
+  await pet(`window.tiaotiao.invoke('show_speech', {text:'过期主动搭话', proactive:true, generation:${initialGeneration}})`);
+  assert.equal(await pet("window.tiaotiao.invoke('get_current_speech').then(v=>v.text)"), '普通文字。');
+  await plain("setTimeout(()=>document.getElementById('bubble').click(), 20); true");
+  await waitFor(() => pet("window.tiaotiao.invoke('get_current_speech').then(v=>!v)"), '点击单聊气泡续聊');
+  assert.equal(await pet("window.tiaotiao.invoke('get_chat').then(v=>v.messages.length)"), 6);
+  replies.push('{"text":"这是气泡话题","action":"');
+  const line = await pet("window.__pet.generateProactiveLine('tiptoe')");
+  assert.equal(line, '这是气泡话题');
+  assert.equal(requests.at(-1).body.max_tokens, 512);
+  await pet(`window.tiaotiao.invoke('show_speech', { text: ${JSON.stringify(line)}, durationMs: 5000 })`);
   const speech = await renderer('speech');
   await waitFor(() => speech("document.getElementById('text')?.textContent === '这是气泡话题'"), '气泡加载');
   await speech("document.getElementById('bubble').click()").catch(error => {
@@ -166,9 +211,9 @@ try {
     document.getElementById('send').click();
   })()`);
   await waitFor(() => chat("document.getElementById('attachmentStatus').textContent.includes('启用对话')"), '关闭 AI 时两处共用的聊天入口禁用发送');
-  assert.equal(requests.length, 3);
+  assert.equal(requests.length, 4);
   await panel("window.tiaotiao.invoke('quit_app')").catch(() => {});
-  console.log('OK: shared chat, Responses and Chat Completions, allowed actions rendered, unknown action ignored, history cleared');
+  console.log('OK: roam, chat bubbles with and without actions, quiet during chat, no duplicate history, both protocols');
 } finally {
   for (const socket of sockets) socket.close();
   if (child && child.exitCode === null && child.signalCode === null) {

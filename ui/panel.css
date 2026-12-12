@@ -83,6 +83,8 @@ button { cursor: pointer; }
   padding: 16px 17px 12px;
 }
 .head[data-window-drag] { cursor: grab; }
+#successor { flex: none; margin: 6px 14px; padding: 8px 6px; background: #243346; color: #c3def9; border: 1px solid #3e5d7b; border-radius: 9px; font: inherit; font-size: 12px; cursor: pointer; }
+#successor:hover { background: #314966; }
 .avatar {
   position: relative;
   flex: 0 0 58px;

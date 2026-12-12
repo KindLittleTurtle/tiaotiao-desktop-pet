@@ -1,4 +1,7 @@
 const { invoke, listen, hideWindow } = window.tiaotiao;
+document.getElementById('successor').addEventListener('click', () => invoke('open_successor').catch(() => {
+  document.getElementById('successor').textContent = 'GitHub · KindLittleTurtle/dawanji-desktop-pet';
+}));
 // 跳跳公主 · 面板窗口逻辑（动作库 / 日程 / AI 对话 / 设置 / 更新）
 
 const $ = (id) => document.getElementById(id);
@@ -45,6 +48,7 @@ function formatTokenCount(value) {
 
 // ── 标签切换 ──
 function setTab(name) {
+  invoke('panel_chat', { active: name === 'ai' }).catch(() => {});
   document.querySelectorAll('.tab').forEach(t => {
     const on = t.dataset.tab === name;
     t.classList.toggle('on', on);
@@ -228,11 +232,11 @@ $('rmAdd').addEventListener('click', async () => {
 function refreshBudgetHint() {
   const context = parseTokenCount($('setContextTokens').value, 0);
   const output = parseTokenCount($('setMaxOutputTokens').value, 0);
-  const input = Math.max(0, context - output - 1024);
-  $('setBudgetHint').textContent = context <= output + 1024
-    ? '上下文预算过低：至少需要比输出上限多 1024 tokens。'
+  const input = Math.max(0, context - output);
+  $('setBudgetHint').textContent = context < output + 512 || output < 64
+    ? '输出至少 64 tokens，并为输入预留至少 512 tokens。'
     : `历史、文件与图片可用预算约 ${input.toLocaleString()} tokens。`;
-  $('setBudgetHint').classList.toggle('empty', context <= output + 1024);
+  $('setBudgetHint').classList.toggle('empty', context < output + 512 || output < 64);
 }
 
 function refreshReasoningControls() {
@@ -345,8 +349,8 @@ $('btnSaveAll').addEventListener('click', async () => {
       web_search_enabled: $('setWebSearch').checked,
       ai_base_url: $('setBaseUrl').value.trim(),
       ai_model: $('setModel').value.trim(),
-      ai_context_tokens: parseTokenCount($('setContextTokens').value, 32768),
-      ai_max_output_tokens: parseTokenCount($('setMaxOutputTokens').value, 512),
+      ai_context_tokens: parseTokenCount($('setContextTokens').value, 0),
+      ai_max_output_tokens: parseTokenCount($('setMaxOutputTokens').value, 0),
       ai_supports_images: $('setSupportsImages').checked,
       ai_supports_reasoning: $('setSupportsReasoning').checked,
       ai_reasoning_effort: $('setReasoningEffort').value,
@@ -385,8 +389,8 @@ $('btnTestAi').addEventListener('click', async () => {
       base: $('setBaseUrl').value.trim(),
       model: $('setModel').value.trim(),
       key: $('setKey').value.trim(),
-      contextTokens: parseTokenCount($('setContextTokens').value, 32768),
-      maxOutputTokens: parseTokenCount($('setMaxOutputTokens').value, 512),
+      contextTokens: parseTokenCount($('setContextTokens').value, 0),
+      maxOutputTokens: parseTokenCount($('setMaxOutputTokens').value, 0),
       supportsImages: $('setSupportsImages').checked,
       supportsReasoning: $('setSupportsReasoning').checked,
     });

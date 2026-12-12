@@ -26,8 +26,8 @@ function payload() {
     ai_base_url: $('baseUrl').value.trim(),
     ai_model: $('model').value.trim(),
     ai_api_style: $('apiStyle').value,
-    ai_context_tokens: parseTokenCount($('contextTokens').value, 32768),
-    ai_max_output_tokens: parseTokenCount($('maxOutputTokens').value, 512),
+    ai_context_tokens: parseTokenCount($('contextTokens').value, 0),
+    ai_max_output_tokens: parseTokenCount($('maxOutputTokens').value, 0),
     ai_supports_images: $('supportsImages').checked,
     ai_supports_reasoning: $('supportsReasoning').checked,
     ai_reasoning_effort: $('reasoningEffort').value,
@@ -51,11 +51,11 @@ function showModelHint() {
 function showBudgetHint() {
   const context = parseTokenCount($('contextTokens').value, 0);
   const output = parseTokenCount($('maxOutputTokens').value, 0);
-  const input = Math.max(0, context - output - 1024);
-  $('budgetHint').textContent = context <= output + 1024
-    ? '上下文预算过低：至少需要比输出上限多 1024 tokens，保存时会自动限制输出。'
+  const input = Math.max(0, context - output);
+  $('budgetHint').textContent = context < output + 512 || output < 64
+    ? '输出至少 64 tokens，并为输入预留至少 512 tokens。'
     : `预计可用于历史消息、文件和图片的输入预算：约 ${input.toLocaleString()} tokens。`;
-  $('budgetHint').classList.toggle('empty', context <= output + 1024);
+  $('budgetHint').classList.toggle('empty', context < output + 512 || output < 64);
 }
 
 function refreshReasoningControls() {
@@ -210,8 +210,8 @@ $('test').addEventListener('click', async () => {
       model: $('model').value.trim(),
       key: typedKey,
       style: $('apiStyle').value,
-      contextTokens: parseTokenCount($('contextTokens').value, 32768),
-      maxOutputTokens: parseTokenCount($('maxOutputTokens').value, 512),
+      contextTokens: parseTokenCount($('contextTokens').value, 0),
+      maxOutputTokens: parseTokenCount($('maxOutputTokens').value, 0),
       supportsImages: $('supportsImages').checked,
       supportsReasoning: $('supportsReasoning').checked,
     });

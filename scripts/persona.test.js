@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const { buildInstructions, DEFAULT_PERSONA } = require('../runtime/electron/persona');
 
-test('chat carries the full character sheet', () => {
+test('chat includes explicit character notes and action instructions', () => {
   const doc = '# 角色\n- 六分俏皮元气\n- 口头禅：哦买噶使';
   const text = buildInstructions({
     purpose: 'chat', contextTokens: 32768, maxOutputTokens: 512,
@@ -34,12 +34,12 @@ test('connection test does not carry the persona', () => {
   assert.strictEqual(text, `${DEFAULT_PERSONA}\n最多输出 512 tokens。`);
 });
 
-test('character sheet is trimmed to the context budget', () => {
+test('an oversized character note is skipped as a whole', () => {
   const text = buildInstructions({
     purpose: 'chat', contextTokens: 2048, maxOutputTokens: 512,
     characterDoc: 'x'.repeat(5000),
   });
-  assert.ok(text.length < 5000);
+  assert.doesNotMatch(text, /x{5}/);
   assert.match(text, /^以下是跳跳公主的角色设定/);
 });
 
@@ -129,4 +129,22 @@ test('proactive bubbles never get search instructions', () => {
     characterBrief: '精简', webSearch: true,
   });
   assert.doesNotMatch(text, /联网搜索/);
+});
+
+
+test('standalone chat and group select the latest user topic without leaking the source document', () => {
+  const messages = [
+    { role: 'user', content: '列出年星天团成员' },
+    { role: 'assistant', content: 'GF 组合' },
+    { role: 'user', content: '大盘被你灭灯了吗？', attachments: [{ text: 'GF 组合' }] },
+  ];
+  for (const purpose of ['chat', 'group']) {
+    const text = buildInstructions({ purpose, contextTokens: 4096, maxOutputTokens: 1000, messages });
+    assert.match(text, /灯是跳跳灭的/);
+    assert.match(text, /哦买噶使/);
+    assert.doesNotMatch(text, /GF 组合指|审核稿|资料来源|待确认的公开信息/);
+  }
+  const bubble = buildInstructions({ purpose: 'proactive', messages });
+  assert.match(bubble, /公主架子，通常只能端住一拍/);
+  assert.doesNotMatch(bubble, /灯是跳跳灭的|年鸡组：/);
 });

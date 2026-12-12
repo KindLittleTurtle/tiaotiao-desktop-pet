@@ -1,6 +1,18 @@
 const assert = require('node:assert/strict');
 const test = require('node:test');
-const { outputTextFromResponse, parseActionTag } = require('../runtime/electron/ai-response');
+const { outputTextFromResponse, parseActionTag, parseModelReply } = require('../runtime/electron/ai-response');
+
+test('structured dialogue, cut-off tags and roaming plans stay separate', () => {
+  const allowed = new Set(['wave']);
+  const read = (raw, purpose = 'proactive') => parseModelReply(raw, allowed, purpose);
+  assert.deepEqual(read('{"text":"你好","action":"wave"}'), { text: '你好', action: 'wave' });
+  assert.deepEqual(read('{"text":"晚安","action":"'), { text: '晚安', action: null });
+  assert.equal(read('晚安[action:wa').text, '晚安');
+  assert.throws(() => read('{"text":"半截'), /不完整/);
+  assert.equal(read('{"text":"你好","action":"unlisted"}', 'chat').action, null);
+  assert.equal(read('{"move":"left","say":"走啦"}', 'roam').text, '{"move":"left","say":"走啦"}');
+  assert.equal(read('```json\n{"sample":1}\n```', 'chat').text, '```json\n{"sample":1}\n```');
+});
 
 test('reads Responses API output_text and skips reasoning items', () => {
   assert.equal(outputTextFromResponse({
