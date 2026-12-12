@@ -1,6 +1,4 @@
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
-const { getCurrentWindow } = window.__TAURI__.window;
+const { invoke, listen, hideWindow } = window.tiaotiao;
 const slider = document.getElementById('slider');
 const valueEl = document.getElementById('value');
 const closeBtn = document.getElementById('close');
@@ -17,7 +15,7 @@ slider.addEventListener('input', async () => {
   paint(slider.value);
   await invoke('set_scale', { scale: Number(slider.value) / 100 }).catch(() => {});
 });
-closeBtn.addEventListener('click', () => getCurrentWindow().hide());
+closeBtn.addEventListener('click', () => hideWindow());
 document.querySelectorAll('[data-scale]').forEach((button) => {
   button.addEventListener('click', async () => {
     const pct = Number(button.dataset.scale);

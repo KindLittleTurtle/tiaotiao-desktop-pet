@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>跳跳公主 · 控制台</title>
   <link rel="stylesheet" href="panel.css">
+  <link rel="stylesheet" href="chat.css">
   <link rel="stylesheet" href="cloud-ui.css">
 </head>
 <body class="panel-body">
@@ -96,31 +97,10 @@
 
       <section class="pane" id="pane-ai" role="tabpanel">
         <div class="section-head page-title">
-          <div><h3>和跳跳聊天</h3><p>多轮对话、闲聊与轻量办公</p></div>
+          <div><h3>和跳跳聊天</h3><p>与独立窗口共用对话记录</p></div>
           <button class="text-btn" id="aiOpenWindow" type="button">独立窗口 ↗</button>
         </div>
-        <div class="notice">
-          <div><strong>AI 生成说明：</strong>聊天和整理内容由模型生成，可能存在错误或遗漏。</div>
-          <div class="privacy-line"><strong>隐私说明：</strong>对话仅在本机运行期间保留；默认不上传截图、窗口标题、文件内容或键盘输入。</div>
-        </div>
-        <div class="chat">
-          <div class="msgs" id="msgs">
-            <div class="msg bot">我是跳跳，今天想聊点什么呀？</div>
-          </div>
-          <div class="quick" id="aiQuick">
-            <button type="button" data-prompt="帮我整理今天的待办事项，并保存成 Markdown 文档。">今日待办</button>
-            <button type="button" data-prompt="十分钟后提醒我起来喝水。">十分钟提醒</button>
-            <button type="button" data-prompt="帮我想一句今天适合写下来的鼓励话。">给我打气</button>
-          </div>
-          <div class="composer">
-            <textarea id="aiInput" placeholder="和跳跳说句话…（Enter 发送，Shift+Enter 换行）"></textarea>
-            <button class="send-btn" id="aiSend" type="button">发送</button>
-          </div>
-          <div class="row between no-margin">
-            <span class="hint" id="aiHint">回复由 AI 生成，可能不准确。</span>
-            <button class="text-btn muted" id="aiClear" type="button">清空对话</button>
-          </div>
-        </div>
+        <div class="chat-body" data-chat-view></div>
       </section>
 
       <section class="pane" id="pane-settings" role="tabpanel">
@@ -228,6 +208,7 @@
   </main>
   <script src="markdown.js"></script>
   <script src="window-drag.js"></script>
+  <script src="chat.js"></script>
   <script src="panel.js"></script>
 </body>
 </html>

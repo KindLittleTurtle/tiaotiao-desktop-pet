@@ -1,7 +1,4 @@
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
-const { getCurrentWindow } = window.__TAURI__.window;
-const win = getCurrentWindow();
+const { invoke, listen } = window.tiaotiao;
 document.addEventListener('contextmenu', (event) => {
   const target = event.target instanceof Element ? event.target : null;
   if (target?.closest('input, textarea, [contenteditable="true"]')) return;
@@ -14,7 +11,6 @@ let hideTimer = null;
 
 function hideNow() {
   invoke('clear_current_speech').catch(() => {});
-  win.close().catch(() => {});
 }
 
 function scheduleHide(duration) {
@@ -40,7 +36,6 @@ async function continueTopic() {
     await invoke('open_chat_from_speech', { topic });
   } catch (_) {
     invoke('clear_current_speech').catch(() => {});
-    win.close().catch(() => {});
   }
 }
 
@@ -56,8 +51,5 @@ bubble.addEventListener('keydown', (event) => {
   }
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') {
-    invoke('clear_current_speech').catch(() => {});
-    win.close().catch(() => {});
-  }
+  if (event.key === 'Escape') hideNow();
 });

@@ -1,4 +1,4 @@
-// 用 headless Edge 验证 Tauri 前端的动作播放、拖拽和双击回退。
+// 用 headless Edge 验证跳跳的界面和动作播放。
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +10,6 @@ const ui = join(root, "ui");
 const petManifest = JSON.parse(readFileSync(join(ui, "assets", "pet.json"), "utf8"));
 const harness = join(ui, "_verify.html");
 const panelHarness = join(ui, "_verify-panel.html");
-const menuHarness = join(ui, "_verify-menu.html");
 const chatHarness = join(ui, "_verify-chat.html");
 const settingsHarness = join(ui, "_verify-settings.html");
 const scheduleHarness = join(ui, "_verify-schedule.html");
@@ -24,12 +23,13 @@ if (screenshotDir) mkdirSync(screenshotDir, { recursive: true });
 const sleep = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
 const mockScript = `
 window.__calls = [];
-window.__nativeCalls = { startDragging: 0, hide: 0, close: 0 };
+window.__nativeCalls = { hide: 0, close: 0 };
+window.__chat = { revision: 0, messages: [], pending: false, error: '' };
 window.__errors = [];
 window.__eventHandlers = {};
 window.addEventListener('error', (event) => window.__errors.push(String(event.message)));
-window.__TAURI__ = {
-  core: { invoke: async (command, args) => {
+window.tiaotiao = {
+  invoke: async (command, args) => {
     window.__calls.push({ command, args });
     if (command === 'get_settings') return {
       nick: '跳跳公主', user_call: '', user_gender: 'female', scale: 1,
@@ -65,6 +65,14 @@ window.__TAURI__ = {
       path: args.path, size: 128, truncated: false,
       text: '19:30 舞台集合。', data_url: null
     };
+    if (command === 'get_chat') return window.__chat;
+    if (command === 'send_chat') {
+      window.__chat = { revision: 2, pending: false, error: '', messages: [
+        { id: 1, role: 'user', content: args.content, attachments: args.attachments },
+        { id: 2, role: 'assistant', content: '**重点** 回复', remembered: ['喜欢简短清晰的舞台提醒'] },
+      ] };
+      return window.__chat;
+    }
     if (command === 'ai_chat') {
       const roamPrompt = String(args?.messages?.[0]?.content || '').includes('自主漫游决策');
       if (roamPrompt) return {
@@ -88,16 +96,12 @@ window.__TAURI__ = {
       used_url: args.mirrorUrls[0]
     };
     return null;
-  }},
-  event: { listen: async (name, callback) => {
+  },
+  listen: (name, callback) => {
     window.__eventHandlers[name] = callback;
     return () => {};
-  } },
-  window: { getCurrentWindow: () => ({
-    close: async () => { window.__nativeCalls.close += 1; },
-    hide: async () => { window.__nativeCalls.hide += 1; },
-    startDragging: async () => { window.__nativeCalls.startDragging += 1; }
-  }) }
+  },
+  hideWindow: async () => { window.__nativeCalls.hide += 1; }
 };
 `;
 
@@ -115,14 +119,6 @@ writeFileSync(
   panelSource.replace(
     '<script src="window-drag.js"></script>',
     `<script>${mockScript}</script><script src="window-drag.js"></script>`
-  )
-);
-const menuSource = readFileSync(join(ui, "menu.html"), "utf8");
-writeFileSync(
-  menuHarness,
-  menuSource.replace(
-    '<script src="menu.js"></script>',
-    `<script>${mockScript}</script><script src="menu.js"></script>`
   )
 );
 writeFileSync(
@@ -342,7 +338,6 @@ try {
   }
   if (!calls.some((call) => call.command === "drag_begin")) problems.push("拖拽未通知主进程进入拖拽态");
   if (!calls.some((call) => call.command === "drag_end")) problems.push("拖拽未通知主进程收尾");
-  if (!calls.some((call) => call.command === "save_position")) problems.push("拖拽结束未保存位置");
   const dragAfter = await evaluate("window.__pet.state().name");
   if (dragAfter !== "idle") problems.push(`拖拽结束后仍在 ${dragAfter}`);
   const stageContextMenuPrevented = await evaluate(`(() => {
@@ -352,6 +347,29 @@ try {
   })()`);
   if (!stageContextMenuPrevented) problems.push("桌宠右键未阻止浏览器默认菜单");
   await sleep(100);
+  const idlePaints = await evaluate(`(async () => {
+    window.__pet.play('idle');
+    const context = document.getElementById('stage').getContext('2d');
+    const original = context.drawImage;
+    let draws = 0;
+    context.drawImage = function (...args) { draws++; return original.apply(this, args); };
+    await new Promise(resolve => setTimeout(resolve, 600));
+    context.drawImage = original;
+    return draws;
+  })()`);
+  if (idlePaints < 2 || idlePaints > 15) problems.push(`待机 600 ms 内实际画了 ${idlePaints} 帧，应按精灵帧变化绘制`);
+  const hiddenPaints = await evaluate(`(async () => {
+    const context = document.getElementById('stage').getContext('2d');
+    const original = context.drawImage;
+    let draws = 0;
+    context.drawImage = function (...args) { draws++; return original.apply(this, args); };
+    window.__eventHandlers['settings-changed']({ payload: { auto_interact: false, hidden: true } });
+    await new Promise(resolve => setTimeout(resolve, 350));
+    window.__eventHandlers['settings-changed']({ payload: { auto_interact: false, hidden: false } });
+    context.drawImage = original;
+    return draws;
+  })()`);
+  if (hiddenPaints !== 0) problems.push(`隐藏时仍重绘 ${hiddenPaints} 帧`);
   const menuCalls = await evaluate("window.__calls");
   if (!menuCalls.some((call) => call.command === "show_pet_menu")) problems.push("右键未调用原生菜单");
 
@@ -367,7 +385,6 @@ try {
     gender: document.getElementById('setGender')?.value,
     webSearch: document.getElementById('setWebSearch')?.checked,
     mirror: document.getElementById('setMirror')?.value,
-    aiHint: document.getElementById('aiHint')?.textContent,
     contextTokens: document.getElementById('setContextTokens')?.value,
     supportsImages: document.getElementById('setSupportsImages')?.checked,
     supportsReasoning: document.getElementById('setSupportsReasoning')?.checked,
@@ -390,7 +407,6 @@ try {
   if (settingsView.gender !== "female") problems.push(`用户性别设置未回填: ${settingsView.gender}`);
   if (settingsView.webSearch !== true) problems.push("设置页未回填联网搜索开关");
   if (settingsView.mirror !== "auto") problems.push(`下载镜像设置未回填: ${settingsView.mirror}`);
-  if (!settingsView.aiHint?.includes("AI 生成")) problems.push("聊天页缺少 AI 生成说明");
   if (settingsView.contextTokens !== "32K") problems.push("AI 上下文长度未按 K 单位回填");
   if (!settingsView.supportsImages) problems.push("模型图像输入能力未回填");
   if (!settingsView.supportsReasoning || settingsView.reasoningEffort !== "high") problems.push("模型推理能力或档位未回填");
@@ -492,88 +508,6 @@ try {
   await screenshot("panel-about");
 
   await send("Emulation.setDeviceMetricsOverride", {
-    width: 356, height: 552, deviceScaleFactor: 1, mobile: false,
-  });
-  await send("Page.navigate", { url: pathToFileURL(menuHarness).href });
-  for (let attempt = 0; attempt < 60; attempt++) {
-    await sleep(200);
-    if (await evaluate("document.querySelectorAll('#featuredActions .action-card').length === 8")) break;
-  }
-  const menuView = await evaluate(`({
-    featured: document.querySelectorAll('#featuredActions .action-card').length,
-    commands: document.querySelectorAll('[data-command]').length,
-    scale: document.getElementById('scaleLabel')?.textContent,
-    rootBorder: getComputedStyle(document.querySelector('.menu-shell')).borderTopWidth,
-    avatar: (() => {
-      const head = document.querySelector('.menu-head');
-      const box = document.getElementById('avatar');
-      const image = box.querySelector('.avatar-image');
-      const rect = box.getBoundingClientRect();
-      const imageRect = image.getBoundingClientRect();
-      const headRect = head.getBoundingClientRect();
-      return {
-        loaded: image.complete && image.naturalWidth === 128 && image.naturalHeight === 128,
-        objectFit: getComputedStyle(image).objectFit,
-        centerOffsetX: Math.abs((rect.left + rect.right) / 2 - (imageRect.left + imageRect.right) / 2),
-        centerOffsetY: Math.abs((rect.top + rect.bottom) / 2 - (headRect.top + headRect.bottom) / 2),
-        headHeight: headRect.height,
-        minHeight: getComputedStyle(head).minHeight,
-        paddingTop: getComputedStyle(head).paddingTop,
-        paddingBottom: getComputedStyle(head).paddingBottom,
-      };
-    })(),
-    contextMenuPrevented: (() => {
-      const event = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2 });
-      document.querySelector('#featuredActions .action-card')?.dispatchEvent(event);
-      return event.defaultPrevented;
-    })(),
-    overflow: document.documentElement.scrollHeight <= window.innerHeight + 2
-  })`);
-  if (menuView.featured !== 8) problems.push(`右键菜单精选动作为 ${menuView.featured}，期望 8`);
-  if (menuView.commands < 6) problems.push(`右键菜单命令数量不足: ${menuView.commands}`);
-  if (menuView.rootBorder !== "0px") problems.push("舞台菜单外框仍可见");
-  if (!menuView.avatar.loaded || menuView.avatar.objectFit !== "contain") {
-    problems.push(`舞台菜单头像资源未完整载入: ${JSON.stringify(menuView.avatar)}`);
-  }
-  if (menuView.avatar.centerOffsetX > 1 || menuView.avatar.centerOffsetY > 1 || menuView.avatar.headHeight < 70) {
-    problems.push(`舞台标题栏头像未垂直居中: ${JSON.stringify(menuView.avatar)}`);
-  }
-  if (!menuView.contextMenuPrevented) problems.push("舞台菜单仍显示浏览器默认右键菜单");
-  if (!menuView.overflow) problems.push("右键菜单发生纵向溢出");
-  await evaluate(`(() => {
-    const button = document.querySelector('#featuredActions .action-card');
-    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'mouse' }));
-  })()`);
-  await sleep(150);
-  const featuredCalls = await evaluate("window.__calls");
-  if (!featuredCalls.some((call) => call.command === "play_action" && call.args?.action)) {
-    problems.push("舞台菜单动作按钮未调用 play_action");
-  }
-  await screenshot("context-menu");
-  await evaluate("window.__calls.length = 0");
-  await evaluate(`(() => {
-    const button = document.querySelector('[data-command="toggle"]');
-    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'mouse' }));
-  })()`);
-  await sleep(150);
-  const visibilityCalls = await evaluate("window.__calls");
-  if (!visibilityCalls.some((call) => call.command === "toggle_pet_visibility")) {
-    problems.push("托盘菜单的显示/隐藏命令未切换桌宠可见性");
-  }
-  await evaluate("window.__calls.length = 0");
-  await evaluate(`(() => {
-    const button = document.querySelector('[data-command="chat"]');
-    button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, pointerId: 1, pointerType: 'mouse' }));
-  })()`);
-  await sleep(250);
-  const customMenuCalls = await evaluate("window.__calls");
-  const menuNative = await evaluate("window.__nativeCalls");
-  if (!customMenuCalls.some((call) => call.command === "open_utility" && call.args?.kind === "chat")) {
-    problems.push("右键菜单未打开聊天窗口");
-  }
-  if (!menuNative.close) problems.push("右键菜单执行命令后未销毁窗口");
-
-  await send("Emulation.setDeviceMetricsOverride", {
     width: 460, height: 680, deviceScaleFactor: 1, mobile: false,
   });
   await send("Page.navigate", { url: pathToFileURL(chatHarness).href });
@@ -649,15 +583,9 @@ try {
   if (markdownView.scripts !== 0 || !markdownView.text.includes("<script>alert(1)</script>")) {
     problems.push("Markdown 渲染没有转义模型输出里的 HTML");
   }
-  await evaluate("addMessage('assistant', '**重点** 回复')");
-  const renderedReply = await evaluate("Boolean(document.querySelector('#messages .message-text strong'))");
-  if (!renderedReply) problems.push("聊天回复没有按 Markdown 渲染");
-  const headerDragBefore = await evaluate("window.__nativeCalls.startDragging");
-  await evaluate(`document.querySelector('.head-copy').dispatchEvent(
-    new PointerEvent('pointerdown', { bubbles: true, button: 0 })
-  )`);
-  const headerDragAfter = await evaluate("window.__nativeCalls.startDragging");
-  if (headerDragAfter <= headerDragBefore) problems.push("聊天窗口标题文字区域无法触发拖动");
+  if (!(await evaluate("document.querySelector('.app-head')?.hasAttribute('data-window-drag')"))) {
+    problems.push("聊天窗口标题栏缺少原生拖动区域");
+  }
   await evaluate(`(async () => {
     const base64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9Z8pQAAAAASUVORK5CYII=';
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
@@ -683,24 +611,21 @@ try {
   if (chatErrors.length) problems.push(`聊天页运行错误: ${JSON.stringify(chatErrors)}`);
   const readCall = chatCalls.find((call) => call.command === "read_local_file");
   if (!readCall?.args?.path?.includes("演出安排.md")) problems.push("聊天页未调用路径读文件");
-  const aiCall = chatCalls.find((call) => call.command === "ai_chat");
-  if (aiCall?.args?.purpose !== "chat") problems.push("对话请求未显式标记为 chat 用途");
-  const sentAttachments = aiCall?.args?.messages
-    ?.find((message) => message.role === "user" && (message.attachments?.length || 0) > 0)
-    ?.attachments || [];
+  const aiCall = chatCalls.find((call) => call.command === "send_chat");
+  const sentAttachments = aiCall?.args?.attachments || [];
   const chatDebug = {
     commands: chatCalls.map((call) => call.command),
     attachmentKinds: sentAttachments.map((item) => item.kind),
-    messages: aiCall?.args?.messages?.map((message) => ({
-      role: message.role,
-      keys: Object.keys(message),
-      attachmentCount: message.attachments?.length || 0,
-    })) || [],
   };
   if (!sentAttachments.some((item) => item.kind === "image")) problems.push("聊天图片未进入 AI 请求");
   if (!sentAttachments.some((item) => item.kind === "text")) problems.push("路径文件未进入 AI 请求");
-  await evaluate(`window.__eventHandlers['chat-topic']({
-    payload: '刚才那句主动回应应该出现在聊天气泡里'
+  if (!(await evaluate("Boolean(document.querySelector('#messages .message-text strong'))"))) {
+    problems.push("聊天回复没有按 Markdown 渲染");
+  }
+  await evaluate(`window.__eventHandlers['chat-changed']({
+    payload: { ...window.__chat, revision: 3, messages: [...window.__chat.messages,
+      { id: 3, role: 'assistant', content: '刚才那句主动回应应该出现在聊天气泡里' }
+    ] }
   })`);
   await sleep(100);
   const inheritedTopic = await evaluate(`(() => {
@@ -712,7 +637,7 @@ try {
   })()`);
   if (!inheritedTopic.last.includes("刚才那句主动回应")) problems.push("继承话题未作为 assistant 消息进入聊天");
   if (inheritedTopic.input) problems.push("继承话题仍被写入输入框");
-  const memoryNote = await evaluate("document.querySelector('.memory-note')?.textContent || ''");
+  const memoryNote = await evaluate("document.querySelector('.chat-note')?.textContent || ''");
   if (!memoryNote.includes("喜欢简短清晰的舞台提醒")) problems.push("聊天页未提示已记录偏好");
   await evaluate("document.getElementById('close').click()");
   await sleep(100);
@@ -942,8 +867,8 @@ try {
     dragAfter,
     nativeCalls,
     stageRatio,
-    menuView,
-    menuNative,
+    idlePaints,
+    hiddenPaints,
     chatView,
     chatDebug,
     settingsWindow,
@@ -962,7 +887,6 @@ try {
   await sleep(250);
   try { rmSync(harness, { force: true }); } catch {}
   try { rmSync(panelHarness, { force: true }); } catch {}
-  try { rmSync(menuHarness, { force: true }); } catch {}
   try { rmSync(chatHarness, { force: true }); } catch {}
   try { rmSync(settingsHarness, { force: true }); } catch {}
   try { rmSync(scheduleHarness, { force: true }); } catch {}

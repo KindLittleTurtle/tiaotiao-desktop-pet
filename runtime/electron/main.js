@@ -25,7 +25,7 @@ const {
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 const { ScheduleService } = require('./schedule-service');
-const { outputTextFromResponse, parseActionTag } = require('./ai-response');
+const { outputTextFromResponse, parseActionTag, ACTION_NAMES } = require('./ai-response');
 const { buildInstructions } = require('./persona');
 const { normalizeUserPath } = require('./paths');
 const { needsSizeReset, expectedPetSize } = require('./pet-size');
@@ -60,10 +60,6 @@ const APP_ID = 'com.guitong.tiaotiao.electron';
 const VERSION = app.getVersion();
 const USER_DATA_DIR = path.resolve(process.env.TIAOTIAO_USER_DATA || path.join(app.getPath('appData'), APP_ID));
 logBootstrap(`Electron paths resolved version=${VERSION}`);
-// Chromium throttles and skips painting for occluded/background windows, which
-// leaves tool windows blank until they are clicked. Desktop pets must stay painted.
-app.commandLine.appendSwitch('disable-backgrounding-occluded-windows');
-app.commandLine.appendSwitch('disable-renderer-backgrounding');
 const DEFAULT_SETTINGS = {
   nick: '跳跳公主', user_call: '', user_gender: 'unspecified', scale: 1,
   always_on_top: true, auto_interact: true, ai_enabled: true,
@@ -98,7 +94,7 @@ let preferenceStore = emptyPreferenceStore();
 let lastAiActionAt = 0;
 let characterDoc = '';
 let characterBrief = '';
-let pendingChatTopic = '';
+let chat = { revision: 0, messages: [], pending: false, error: '' };
 let pendingPanelTab = '';
 let singleInstanceBlocked = false;
 const windows = new Map();
@@ -173,13 +169,12 @@ function currentPet() { return windows.get('pet'); }
 function sendEvent(name, payload, label) {
   const targets = label ? [windows.get(label)] : [...windows.values()];
   for (const win of targets) {
-    if (win && !win.isDestroyed()) win.webContents.send(`tauri:event:${name}`, payload);
+    if (win && !win.isDestroyed()) win.webContents.send(`tiaotiao:event:${name}`, payload);
   }
 }
 
 function emitSettings() {
   sendEvent('settings-changed', { ...settings });
-  sendEvent('menu-refresh', null);
 }
 
 function clampScale(value) {
@@ -194,10 +189,15 @@ function petBounds() {
   return { x: Number(settings.x) || 0, y: Number(settings.y) || 0, width: 192, height: 208 };
 }
 
+let positionSaveTimer;
+
 function savePosition() {
+  clearTimeout(positionSaveTimer);
+  positionSaveTimer = null;
   const win = currentPet();
   if (!win || win.isDestroyed()) return;
   const { x, y } = win.getBounds();
+  if (settings.x === x && settings.y === y) return;
   settings.x = x;
   settings.y = y;
   persistSettings();
@@ -217,13 +217,19 @@ function startPetDrag() {
   const cursor = screen.getCursorScreenPoint();
   const bounds = win.getBounds();
   const offset = { x: cursor.x - bounds.x, y: cursor.y - bounds.y };
+  let lastX = bounds.x;
+  let lastY = bounds.y;
   dragLoop = setInterval(() => {
     const pet = currentPet();
     if (!pet || pet.isDestroyed()) { stopPetDrag(); return; }
     const point = screen.getCursorScreenPoint();
+    const x = Math.round(point.x - offset.x);
+    const y = Math.round(point.y - offset.y);
+    if (x === lastX && y === lastY) return;
+    lastX = x;
+    lastY = y;
     // 只用 setPosition：不碰尺寸，避免触发 resize 自愈逻辑。
-    pet.setPosition(Math.round(point.x - offset.x), Math.round(point.y - offset.y));
-    followSpeechSoon();
+    pet.setPosition(x, y);
   }, 8);
 }
 
@@ -242,7 +248,6 @@ function endPetDrag() {
 
 function persistSettings() {
   writeJson('settings.json', settings);
-  syncPetLink();
 }
 
 // ── 桌宠之间的本地链路（预留）──
@@ -293,8 +298,7 @@ function createWindow(label, file, options) {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: false,
-      additionalArguments: [`--tiaotiao-window=${label}`],
+      backgroundThrottling: !pet,
     },
   });
   windows.set(label, win);
@@ -311,8 +315,7 @@ function createWindow(label, file, options) {
     if (level >= 2) log(`Window ${label} console`, message);
   });
   win.once('ready-to-show', () => {
-    if (pet && settings.hidden) return;
-    pet ? win.showInactive() : win.show();
+    if (pet && !settings.hidden) win.showInactive();
   });
   win.on('closed', () => {
     if (windows.get(label) === win) windows.delete(label);
@@ -328,13 +331,13 @@ function createWindow(label, file, options) {
       }
     });
     win.on('moved', () => {
-      savePosition();
-      // 气泡是独立窗口：角色动了，它要跟着走，否则会留在原地。
-      positionSpeech();
-    });
-    win.on('move', () => {
       followSpeechSoon();
+      if (!dragLoop) {
+        clearTimeout(positionSaveTimer);
+        positionSaveTimer = setTimeout(savePosition, 250);
+      }
     });
+    win.on('move', followSpeechSoon);
     win.on('resize', () => {
       if (win.isDestroyed()) return;
       const bounds = win.getBounds();
@@ -586,7 +589,7 @@ function positionWindowNearCursor(win, width, height) {
   win.setBounds({ x, y, width: boundedWidth, height: boundedHeight });
 }
 
-function openUtility(kind, topic) {
+function openUtility(kind) {
   if (kind === 'panel' || kind === 'action') { openPanel('action'); return true; }
   const config = {
     chat: ['chat', 'chat.html', 560, 720],
@@ -601,12 +604,6 @@ function openUtility(kind, topic) {
   win.center();
   win.show();
   win.focus();
-  if (topic && kind === 'chat') {
-    // A freshly created window has not registered its listeners yet, so the
-    // topic waits in the main process and the renderer takes it on load.
-    if (win.webContents.isLoading()) pendingChatTopic = topic;
-    else sendEvent('chat-topic', topic, label);
-  }
   return true;
 }
 
@@ -657,7 +654,7 @@ function positionSpeech() {
 // 拖拽/漫游时窗口会连续移动：把气泡跟随节流到 ~30ms，避免每帧都重排窗口。
 let speechFollowTimer = null;
 function followSpeechSoon() {
-  if (speechFollowTimer) return;
+  if (speechFollowTimer || !currentSpeech) return;
   speechFollowTimer = setTimeout(() => {
     speechFollowTimer = null;
     positionSpeech();
@@ -717,23 +714,8 @@ function webSearchEnabled(purpose) {
   return settings.web_search_enabled === true && (purpose === 'chat' || purpose === 'group');
 }
 
-// The previous Tauri build kept its key in plain text; adopt it once so an
-// already configured user does not have to paste the key again.
-function importLegacyApiKey() {
-  if (apiKey) return false;
-  try {
-    const legacy = JSON.parse(fs.readFileSync(path.join(app.getPath('appData'), 'com.guitong.tiaotiao', 'secret.json'), 'utf8'));
-    const key = String(legacy.api_key || '').trim();
-    if (!key || !safeStorage.isEncryptionAvailable()) return false;
-    apiKey = key;
-    fs.mkdirSync(userDataDir, { recursive: true });
-    fs.writeFileSync(path.join(userDataDir, 'secret.bin'), safeStorage.encryptString(key));
-    log('Imported API key from the legacy Tauri profile');
-    return true;
-  } catch { return false; }
-}
-
 function settingsChanged() {
+  syncPetLink();
   emitSettings();
   const pet = currentPet();
   if (pet && !pet.isDestroyed()) pet.setAlwaysOnTop(settings.always_on_top, 'screen-saver');
@@ -909,11 +891,6 @@ function desktopContext() {
   };
 }
 
-function readPreferences() {
-  const value = readJson('preferences.json', { items: [] });
-  return { items: Array.isArray(value.items) ? value.items.slice(0, 12) : [] };
-}
-
 function setScale(value) {
   settings.scale = clampScale(value);
   const pet = ensurePetWindow();
@@ -925,6 +902,49 @@ function setScale(value) {
   sendEvent('scale-changed', settings.scale, 'scale');
   emitSettings();
   return settings.scale;
+}
+
+function updateChat(changes) {
+  chat = { ...chat, ...changes, revision: chat.revision + 1 };
+  sendEvent('chat-changed', chat, 'panel');
+  sendEvent('chat-changed', chat, 'chat');
+  return chat;
+}
+
+function appendChatMessage(message, changes = {}) {
+  const messages = [...chat.messages, { ...message, id: chat.revision + 1 }].slice(-16);
+  return updateChat({ ...changes, messages });
+}
+
+function playChatAction(action) {
+  if (!action || !ALLOWED_ACTIONS.has(action) || !manifest.actions[action]) return '';
+  const pet = currentPet();
+  if (!pet || pet.isDestroyed() || Date.now() - lastAiActionAt < 1500) return '';
+  lastAiActionAt = Date.now();
+  sendEvent('do-action', { action }, 'pet');
+  log(`AI action triggered: ${action}`);
+  return ACTION_NAMES[action] || action;
+}
+
+async function sendChatMessage(args) {
+  if (chat.pending) throw new Error('跳跳正在回复上一条消息');
+  const attachments = Array.isArray(args.attachments) ? args.attachments.slice(0, 3) : [];
+  const text = String(args.content || '').trim().slice(0, 2000);
+  if (!text && !attachments.length) return chat;
+  if (settings.ai_enabled === false) throw new Error('请先在 AI 设置中启用对话');
+  if (!settings.ai_supports_images && attachments.some((item) => item?.kind === 'image')) {
+    throw new Error('当前模型未启用图像输入，请先移除图片');
+  }
+  const turn = appendChatMessage({ role: 'user', content: text || '请查看我提供的附件。', attachments }, { pending: true, error: '' });
+  try {
+    const result = await requestAi(turn.messages, 'chat');
+    return appendChatMessage({
+      role: 'assistant', content: result.text, remembered: result.remembered,
+      actionLabel: playChatAction(result.action),
+    }, { pending: false });
+  } catch (error) {
+    return updateChat({ pending: false, error: cleanText(error.message) || '对话请求失败' });
+  }
 }
 
 async function command(command, args) {
@@ -939,7 +959,7 @@ async function command(command, args) {
       persistSettings(); settingsChanged(); return { ...settings };
     case 'has_api_key': return Boolean(apiKey);
     case 'get_preferences':
-    case 'list_preferences': return { items: maintainPreferences(preferenceStore).items };
+      return { items: maintainPreferences(preferenceStore).items };
     case 'organize_preferences':
       maintainPreferences(preferenceStore);
       savePreferences(userDataDir, preferenceStore);
@@ -967,25 +987,12 @@ async function command(command, args) {
       return true;
     }
     case 'get_desktop_context': return desktopContext();
-    case 'ai_chat': {
-      const purpose = args.purpose || 'chat';
-      return requestAi(args.messages, purpose).then((result) => {
-        if (result.action && purpose === 'chat') {
-          // Actions only ever flow AI reply -> pet animation. The do-action
-          // handler never calls the model, and the cooldown stops two fast
-          // replies from machine-gunning animations.
-          const now = Date.now();
-          if (now - lastAiActionAt >= 1500) {
-            lastAiActionAt = now;
-            log(`AI action triggered: ${result.action}`);
-            sendEvent('do-action', { action: result.action }, 'pet');
-          } else {
-            log(`AI action skipped (cooldown): ${result.action}`);
-          }
-        }
-        return result;
-      });
-    }
+    case 'get_chat': return chat;
+    case 'send_chat': return sendChatMessage(args);
+    case 'clear_chat':
+      if (chat.pending) throw new Error('请等跳跳回复后再清空对话');
+      return updateChat({ messages: [], error: '' });
+    case 'ai_chat': return requestAi(args.messages, args.purpose || 'proactive');
     case 'test_ai_connection': return requestAi([{ role: 'user', content: '请只回复：连接成功', attachments: [] }], 'test', {
       base: args.base, model: args.model, key: args.key, style: args.style,
       contextTokens: args.contextTokens, maxOutputTokens: args.maxOutputTokens,
@@ -1042,23 +1049,11 @@ async function command(command, args) {
       log(`petlink group say from user: ${String(args.text || '').slice(0, 60)}`);
       return envelope;
     }
-    case 'get_preferences': return readPreferences();
-    case 'organize_preferences': return readPreferences();
-    case 'delete_preference': {
-      const preferences = readPreferences();
-      preferences.items = preferences.items.filter((item) => item.id !== args.id);
-      writeJson('preferences.json', preferences); sendEvent('preferences-changed', preferences); return preferences;
-    }
-    case 'clear_preferences': {
-      const preferences = { items: [] }; writeJson('preferences.json', preferences);
-      sendEvent('preferences-changed', preferences); return preferences;
-    }
     case 'list_reminders': return scheduleService.list();
     case 'add_schedule': {
       const reminder = scheduleService.create(args);
       return reminder;
     }
-    case 'add_reminder': return scheduleService.create({ title: args.text, at: args.at, repeat: args.daily ? 'daily' : 'none', action: 'wave' });
     case 'remove_reminder': scheduleService.remove(args.id); return true;
     case 'set_scale': return setScale(args.scale);
     case 'set_always_on_top':
@@ -1083,10 +1078,8 @@ async function command(command, args) {
       const display = screen.getDisplayNearestPoint({ x: pet.x + pet.width / 2, y: pet.y + pet.height / 2 });
       return { ...pet, work: display.workArea };
     }
-    case 'window_clamp': return true;
     case 'hide_pet': setPetVisibility(false); return true;
     case 'restore_pet': setPetVisibility(true); return true;
-    case 'toggle_pet_visibility': setPetVisibility(settings.hidden); return true;
     case 'quit_app': quitApp(); return true;
     case 'show_speech': showSpeech(args); return true;
     case 'get_current_speech': return currentSpeech;
@@ -1101,21 +1094,16 @@ async function command(command, args) {
     case 'open_panel': openPanel(args.kind || 'action'); return true;
     case 'open_chat_from_speech': {
       const topic = String(args.topic || currentSpeech?.topic || '').trim();
-      openUtility('chat', topic || undefined);
+      if (currentSpeech && topic) appendChatMessage({ role: 'assistant', content: topic });
       hideSpeech();
-      return true;
-    }
-    case 'take_chat_topic': {
-      const topic = pendingChatTopic;
-      pendingChatTopic = '';
-      return topic;
+      return openUtility('chat');
     }
     case 'take_panel_tab': {
       const tab = pendingPanelTab;
       pendingPanelTab = '';
       return tab;
     }
-    case 'open_utility': return openUtility(args.kind, args.topic);
+    case 'open_utility': return openUtility(args.kind);
     case 'check_update': return checkUpdate();
     case 'download_update': return downloadUpdate(args);
     case 'run_installer': {
@@ -1204,31 +1192,11 @@ async function downloadUpdate(args) {
   throw new Error(`下载失败：${lastError?.message || '未知错误'}`);
 }
 
-function windowAction({ label, action, value }) {
-  const win = windows.get(label);
-  if (!win || win.isDestroyed()) return null;
-  switch (action) {
-    case 'hide': win.hide(); return true;
-    case 'show': win.show(); return true;
-    case 'close':
-      if (label === 'speech' || label === 'menu') win.close();
-      else win.hide();
-      return true;
-    case 'startDragging':
-      if (label === 'pet') throw new Error('使用桌宠指针事件移动窗口');
-      return true;
-    case 'innerSize': { const [width, height] = win.getSize(); return { width, height }; }
-    case 'outerPosition': { const [x, y] = win.getPosition(); return { x, y }; }
-    case 'setPosition': win.setPosition(Math.round(value.x), Math.round(value.y)); return true;
-    case 'setSize': win.setSize(Math.round(value.width), Math.round(value.height)); return true;
-    case 'scaleFactor': return win.webContents.getZoomFactor();
-    case 'isVisible': return win.isVisible();
-    default: throw new Error(`不支持的窗口操作：${action}`);
-  }
-}
-
-ipcMain.handle('tauri:invoke', (_event, request) => command(request.command, request.args || {}));
-ipcMain.handle('tauri:window-action', (_event, request) => windowAction(request));
+ipcMain.handle('tiaotiao:invoke', (_event, request) => command(request.command, request.args || {}));
+ipcMain.handle('tiaotiao:hide-window', (event) => {
+  const win = BrowserWindow.fromWebContents(event.sender);
+  if (win && win !== currentPet()) win.hide();
+});
 
 function checkDueReminders() {
   for (const item of scheduleService.due()) {
@@ -1250,7 +1218,6 @@ app.whenReady().then(() => {
     try { characterDoc = fs.readFileSync(path.join(ASSET_DIR, 'character.md'), 'utf8'); } catch (_) {}
     try { characterBrief = fs.readFileSync(path.join(ASSET_DIR, 'character-brief.md'), 'utf8'); } catch (_) {}
     loadApiKey();
-    importLegacyApiKey();
     preferenceStore = maintainPreferences(loadPreferences(userDataDir));
     scheduleService = new ScheduleService(path.join(userDataDir, 'reminders.json'));
     ensurePetWindow();

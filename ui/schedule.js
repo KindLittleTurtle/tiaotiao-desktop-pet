@@ -1,7 +1,7 @@
-const { invoke } = window.__TAURI__.core;
+const { invoke, hideWindow } = window.tiaotiao;
 const $ = (id) => document.getElementById(id);
 const labels = { none: '不重复', daily: '每天', weekdays: '工作日', weekly: '每周' };
-$('close').addEventListener('click', () => window.__TAURI__.window.getCurrentWindow().hide());
+$('close').addEventListener('click', () => hideWindow());
 window.paintTiaotiaoAvatar(document.getElementById('scheduleAvatar'), { action: 'princess_pose' });
 
 function localInput(date) {

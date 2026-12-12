@@ -1,7 +1,5 @@
+const { invoke, listen } = window.tiaotiao;
 // 跳跳公主 · 桌宠主窗口（Canvas 逐帧播放 + 交互 + AI 气泡）
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
-const { getCurrentWindow } = window.__TAURI__.window;
 
 const canvas = document.getElementById('stage');
 const ctx = canvas.getContext('2d', { alpha: true });
@@ -18,7 +16,9 @@ let aiKeyConfigured = false;
 let autoTimer = null;
 let returnTimer = null;
 let proactiveBusy = false;
-let chatBusy = false;
+let animationRequest = 0;
+let lastTick = null;
+let painted = null;
 
 const LOOPS = new Set(['idle', 'run', 'spin', 'groove', 'sleep', 'doze', 'drag', 'tiptoe', 'sidestep']);
 const LOOP_HOLD = { run: 4200, spin: 3000, groove: 5200, sleep: 12000, doze: 9000, drag: 4000, tiptoe: 5000, sidestep: 2600 };
@@ -44,6 +44,7 @@ function fitCanvas() {
   ctx.setTransform(r, 0, 0, r, 0, 0);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
+  painted = null;
 }
 
 async function boot() {
@@ -58,7 +59,9 @@ async function boot() {
   bubbleText('到！跳跳公主来啦～', 2200);
   scheduleAuto();
   scheduleRoam();
-  requestAnimationFrame(tick);
+  updateAnimationVisibility();
+  document.addEventListener('visibilitychange', updateAnimationVisibility);
+  window.addEventListener('resize', fitCanvas);
   bindPointer();
   bindEvents();
 }
@@ -74,14 +77,18 @@ function loadImage(src) {
 
 function ensureActionImage(name) {
   if (!manifest?.actions?.[name]) return Promise.resolve(null);
-  if (actionImages.has(name)) return Promise.resolve(actionImages.get(name));
+  const cached = actionImages.get(name);
+  if (cached) {
+    actionImages.delete(name);
+    actionImages.set(name, cached);
+    return Promise.resolve(cached);
+  }
   if (actionLoading.has(name)) return actionLoading.get(name);
   const pending = loadImage(`assets/sprites/${name}.webp`).then((image) => {
     actionImages.set(name, image);
     actionLoading.delete(name);
-    // Keep memory bounded. A strip at 24 frames still occupies about 3.8MB
-    // uncompressed, so only retain the current handful of visited actions.
-    while (actionImages.size > 4) {
+    // A decoded strip spans about 15 MB. Keep idle, the current action and one recent strip.
+    while (actionImages.size > 3) {
       const candidate = [...actionImages.keys()].find(
         (name) => name !== state.name && name !== 'idle'
       );
@@ -95,10 +102,6 @@ function ensureActionImage(name) {
   });
   actionLoading.set(name, pending);
   return pending;
-}
-
-function currentActionImage() {
-  return actionImages.get(state.name) || actionImages.get('idle');
 }
 
 function meta(name) {
@@ -130,12 +133,19 @@ function setState(name) {
   }
 }
 
+function updateAnimationVisibility() {
+  if (settings?.hidden || document.hidden) {
+    if (animationRequest) cancelAnimationFrame(animationRequest);
+    animationRequest = 0;
+    lastTick = null;
+  } else if (!animationRequest) {
+    animationRequest = requestAnimationFrame(tick);
+  }
+}
+
 function tick(ts) {
-  const image = currentActionImage();
-  if (!image) return;
-  if (!tick.last) tick.last = ts;
-  const dt = Math.min(80, ts - tick.last);
-  tick.last = ts;
+  const dt = lastTick === null ? 0 : Math.min(80, ts - lastTick);
+  lastTick = ts;
 
   const m = meta(state.name);
   const per = Math.max(20, m.durationMs / m.frames);
@@ -154,11 +164,15 @@ function tick(ts) {
       }
     }
   }
-  draw(m, image);
-  requestAnimationFrame(tick);
+  const image = actionImages.get(state.name);
+  if (image && (painted?.image !== image || painted.frame !== state.frame || painted.flipX !== flipX)) {
+    draw(image);
+    painted = { image, frame: state.frame, flipX };
+  }
+  animationRequest = requestAnimationFrame(tick);
 }
 
-function draw(m, image) {
+function draw(image) {
   const sx = state.frame * CELL_W;
   ctx.clearRect(0, 0, VIEW_W, VIEW_H);
   if (flipX) {
@@ -178,7 +192,6 @@ function draw(m, image) {
 let pointer = null;
 let dragging = false;
 let clickTimer = null;
-let dragSaveTimer = null;
 let dragSafetyTimer = null;
 
 function bindPointer() {
@@ -190,11 +203,8 @@ function bindPointer() {
     pointer = {
       x: e.screenX,
       y: e.screenY,
-      lastX: e.screenX,
-      lastY: e.screenY,
-      button: e.button,
     };
-    down = { x: e.clientX, y: e.clientY, t: Date.now(), moved: false };
+    down = Date.now();
     dragging = false;
     try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
   });
@@ -204,13 +214,9 @@ function bindPointer() {
     const total = Math.abs(e.screenX - pointer.x) + Math.abs(e.screenY - pointer.y);
     if (!dragging && total > 4) {
       dragging = true;
-      down.moved = true;
       setState('drag');
       // 拖拽循环跑在主进程：它直接读鼠标位置，不再为每一次 pointermove 排队等 IPC。
       invoke('drag_begin').catch(() => {});
-      dragSaveTimer = setInterval(() => {
-        invoke('save_position').catch(() => {});
-      }, 900);
       dragSafetyTimer = setTimeout(() => {
         if (dragging) finishDrag();
       }, 30000);
@@ -219,7 +225,7 @@ function bindPointer() {
 
   const finishPointer = () => {
     if (!pointer || !down) return;
-    const quick = Date.now() - down.t < 260;
+    const quick = Date.now() - down < 260;
     const wasDragging = dragging;
     pointer = null;
     down = null;
@@ -242,11 +248,6 @@ function bindPointer() {
 
   canvas.addEventListener('pointerup', finishPointer);
   canvas.addEventListener('pointercancel', finishPointer);
-  // 焦点丢失时 pointerup 可能永远收不到，留下 pointer 会永久阻止漫游。
-  window.addEventListener('blur', () => {
-    if (pointer && !dragging) { pointer = null; down = null; }
-  });
-
   document.addEventListener('contextmenu', (e) => {
     const target = e.target instanceof Element ? e.target : null;
     if (target?.closest('input, textarea, [contenteditable="true"]')) return;
@@ -259,10 +260,7 @@ function bindPointer() {
   });
 
   window.addEventListener('blur', () => {
-    if (dragging) {
-      invoke('save_position').catch(() => {});
-      return;
-    }
+    if (dragging) return;
     pointer = null;
     down = null;
     dragging = false;
@@ -271,15 +269,12 @@ function bindPointer() {
 }
 
 function finishDrag() {
-  clearInterval(dragSaveTimer);
   clearTimeout(dragSafetyTimer);
-  dragSaveTimer = null;
   dragSafetyTimer = null;
   dragging = false;
   pointer = null;
   invoke('drag_end').catch(() => {});
   setState('idle');
-  invoke('save_position').catch(() => {});
   scheduleAuto();
 }
 
@@ -310,9 +305,9 @@ function bindEvents() {
     scheduleAuto();
   });
   listen('scale-changed', () => { fitCanvas(); });
-  listen('open-panel', (e) => openPanel(e.payload || 'action'));
   listen('settings-changed', (e) => {
     settings = e.payload || settings;
+    updateAnimationVisibility();
     scheduleAuto();
     scheduleRoam();
   });
@@ -322,14 +317,8 @@ function bindEvents() {
   });
 }
 
-function openPanel(kind, topic) {
-  if (kind === 'ai') {
-    invoke('open_utility', { kind: 'chat', topic: topic || null }).catch(() => {
-      invoke('open_panel', { kind: 'ai', topic: topic || null }).catch(() => {});
-    });
-    return;
-  }
-  invoke('open_panel', { kind: kind || 'action', topic: topic || null })
+function openPanel(kind) {
+  invoke('open_panel', { kind })
     .catch((error) => console.error('动作面板打开失败', error));
 }
 
@@ -354,7 +343,7 @@ function cleanLine(text) {
 
 // With AI configured, quick reactions are written in character; without a key
 // the fixed lines stay instant and always available.
-async function characterLine(action, fallback) {
+async function characterLine(action) {
   if (settings?.ai_enabled === false || !aiKeyConfigured) return '';
   try {
     const message = `这是桌面宠物的即时互动，不是用户发起的聊天。跳跳刚被${action}，她平时活泼、爱撒娇，是跳跳公主。请以她的口吻写一条不超过 20 个字的中文气泡，只输出气泡文字，不要引号、不要解释、不要反问。`;
@@ -376,7 +365,7 @@ function reactBubble(action, lines, ms) {
   // otherwise the fixed line. A late AI answer is dropped instead of popping a
   // second bubble after the first one is gone.
   const slow = new Promise((resolve) => setTimeout(() => resolve(''), 2500));
-  Promise.race([characterLine(action, fallback), slow])
+  Promise.race([characterLine(action), slow])
     .then((text) => bubbleText(String(text || '').trim() || fallback, ms))
     .catch(() => bubbleText(fallback, ms));
 }
@@ -654,7 +643,6 @@ window.__pet = {
   roamOnce,
   parseRoamPlan,
   spaceAround,
-  refreshSettings() { invoke('get_settings').then(s => { settings = s; scheduleAuto(); }); },
 };
 
 boot().catch((e) => {

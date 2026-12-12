@@ -1,10 +1,7 @@
+const { invoke, listen, hideWindow } = window.tiaotiao;
 // 跳跳公主 · 面板窗口逻辑（动作库 / 日程 / AI 对话 / 设置 / 更新）
-const { invoke } = window.__TAURI__.core;
-const { getCurrentWindow } = window.__TAURI__.window;
-const { listen } = window.__TAURI__.event;
 
 const $ = (id) => document.getElementById(id);
-const win = getCurrentWindow();
 
 const ZH = {
   idle: '待机', wave: '挥手', pat: '摸头', jump: '跳跃', laugh: '笑', cheer: '欢呼',
@@ -28,7 +25,6 @@ let thumbnailSheet = null;
 let settings = null;
 let updateMirrors = [];
 let updateSha = '';
-let chatHistory = [];
 let activeFilter = 'all';
 
 function parseTokenCount(value, fallback = 0) {
@@ -56,20 +52,13 @@ function setTab(name) {
   });
   document.querySelectorAll('.pane').forEach(p => p.classList.toggle('on', p.id === 'pane-' + name));
   if (name === 'schedule') loadReminders();
-  if (name === 'ai') refreshAiHint();
+  if (name === 'ai') document.dispatchEvent(new Event('tiaotiao:chat-tab'));
   if (name === 'settings') fillSettings();
 }
-window.__setKind = (kind) => setTab(kind || 'action');
 
 document.querySelectorAll('.tab').forEach(t => t.addEventListener('click', () => setTab(t.dataset.tab)));
-$('close').addEventListener('click', () => win.hide());
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape') win.hide(); });
-document.querySelectorAll('[data-prompt]').forEach(button => {
-  button.addEventListener('click', () => {
-    $('aiInput').value = button.dataset.prompt || '';
-    $('aiInput').focus();
-  });
-});
+$('close').addEventListener('click', () => hideWindow());
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hideWindow(); });
 document.querySelectorAll('.filter').forEach(button => {
   button.addEventListener('click', () => {
     activeFilter = button.dataset.filter || 'all';
@@ -92,7 +81,6 @@ async function boot() {
   $('aboutVer').textContent = await invoke('app_version');
   fillSettings();
   refreshKeyTip();
-  refreshAiHint();
   loadReminders();
   await listen('panel-tab', (event) => setTab(String(event.payload || 'action')));
   let initialTab = qs.get('kind') || 'action';
@@ -101,20 +89,6 @@ async function boot() {
     if (pendingTab) initialTab = String(pendingTab);
   } catch (_) {}
   setTab(initialTab);
-  await listen('chat-topic', (event) => {
-    setTab('ai');
-    const topic = String(event.payload || '').trim().slice(0, 2000);
-    if (topic) {
-      const last = chatHistory[chatHistory.length - 1];
-      if (!(last?.role === 'assistant' && last.content === topic)) {
-        chatHistory.push({ role: 'assistant', content: topic });
-        if (chatHistory.length > 16) chatHistory = chatHistory.slice(-16);
-        addMsg('assistant', topic);
-      }
-    }
-    $('aiInput').value = '';
-    $('aiInput').focus();
-  });
   await listen('preferences-changed', loadPreferences);
   await loadPreferences();
 }
@@ -186,7 +160,7 @@ $('scaleRange').addEventListener('input', async (e) => {
 $('btnHide').addEventListener('click', async () => {
   try {
     await invoke('hide_pet');
-    await win.hide();
+    await hideWindow();
   } catch (error) {
     $('status').textContent = `收起失败：${error}`;
   }
@@ -251,14 +225,6 @@ $('rmAdd').addEventListener('click', async () => {
   } catch (e) { $('rmTip').textContent = String(e); }
 });
 
-// ── AI 对话 ──
-function refreshAiHint() {
-  const enabled = settings ? settings.ai_enabled !== false : true;
-  $('aiHint').textContent = enabled
-    ? '回复由 AI 生成，可能不准确；对话会发到你配置的接口，且只在本次运行内保留。'
-    : '回复由 AI 生成；当前未启用。到「设置」里打开开关并填写 API Key。';
-}
-
 function refreshBudgetHint() {
   const context = parseTokenCount($('setContextTokens').value, 0);
   const output = parseTokenCount($('setMaxOutputTokens').value, 0);
@@ -312,59 +278,6 @@ function renderPreferences(store) {
 async function loadPreferences() {
   try { renderPreferences(await invoke('get_preferences')); }
   catch (error) { $('preferenceStatus').textContent = String(error); }
-}
-
-$('aiSend').addEventListener('click', sendChat);
-$('aiInput').addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
-});
-$('aiClear').addEventListener('click', () => {
-  chatHistory = [];
-  $('msgs').innerHTML = '<div class="msg bot">我是跳跳，今天想聊点什么呀？</div>';
-});
-
-function addMsg(role, text) {
-  const el = document.createElement('div');
-  el.className = 'msg ' + (role === 'user' ? 'me' : 'bot');
-  if (role === 'user') el.textContent = text;
-  else window.renderTiaotiaoMarkdown(el, text);
-  $('msgs').appendChild(el);
-  $('msgs').scrollTop = $('msgs').scrollHeight;
-  return el;
-}
-
-async function sendChat() {
-  const input = $('aiInput');
-  const text = input.value.trim();
-  if (!text) return;
-  input.value = '';
-  addMsg('user', text);
-  chatHistory.push({ role: 'user', content: text });
-  if (chatHistory.length > 16) chatHistory = chatHistory.slice(-16);
-  const wait = addMsg('assistant', '…');
-  $('aiSend').disabled = true;
-  try {
-    const reply = await invoke('ai_chat', { messages: chatHistory, purpose: 'chat' });
-    wait.textContent = reply.text || '（没说话）';
-    chatHistory.push({ role: 'assistant', content: reply.text || '' });
-    if (chatHistory.length > 16) chatHistory = chatHistory.slice(-16);
-    if (reply.action) {
-      const m = manifest.actions[reply.action] ? (ZH[reply.action] || reply.action) : '';
-      if (m) { const tip = document.createElement('div'); tip.className = 'hint'; tip.textContent = `（跳跳做了一次「${m}」）`; $('msgs').appendChild(tip); }
-    }
-    if (reply.remembered?.length) {
-      const tip = document.createElement('div');
-      tip.className = 'hint';
-      tip.textContent = `已记住：${reply.remembered.join('；')}`;
-      $('msgs').appendChild(tip);
-    }
-  } catch (e) {
-    wait.textContent = '出错了：' + String(e);
-    wait.classList.add('err');
-  } finally {
-    $('aiSend').disabled = false;
-    $('msgs').scrollTop = $('msgs').scrollHeight;
-  }
 }
 
 // ── 设置 ──
@@ -448,7 +361,6 @@ $('btnSaveAll').addEventListener('click', async () => {
     });
     await invoke('set_always_on_top', { on: $('setTop').checked }).catch(() => {});
     $('saveTip').textContent = '已保存';
-    refreshAiHint();
     setTimeout(() => { $('saveTip').textContent = ''; }, 1800);
   } catch (e) { $('saveTip').textContent = String(e); }
 });
@@ -459,7 +371,7 @@ $('btnSaveKey').addEventListener('click', async () => {
   try {
     await invoke('save_api_key', { key });
     $('setKey').value = '';
-    $('keyTip').textContent = '已保存（本机明文，仅当前用户可读）';
+    $('keyTip').textContent = '已加密保存在本机';
     refreshKeyTip();
   } catch (e) { $('keyTip').textContent = String(e); }
 });
@@ -469,7 +381,7 @@ $('btnTestAi').addEventListener('click', async () => {
   button.disabled = true;
   $('keyTip').textContent = '正在连接…';
   try {
-    const text = await invoke('test_ai_connection', {
+    const result = await invoke('test_ai_connection', {
       base: $('setBaseUrl').value.trim(),
       model: $('setModel').value.trim(),
       key: $('setKey').value.trim(),
@@ -478,7 +390,7 @@ $('btnTestAi').addEventListener('click', async () => {
       supportsImages: $('setSupportsImages').checked,
       supportsReasoning: $('setSupportsReasoning').checked,
     });
-    $('keyTip').textContent = `连接成功：${String(text).slice(0, 80)}`;
+    $('keyTip').textContent = `连接成功：${result.text.slice(0, 80)}`;
   } catch (e) {
     $('keyTip').textContent = String(e);
   } finally {

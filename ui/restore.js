@@ -1,8 +1,7 @@
-const { invoke } = window.__TAURI__.core;
-const { getCurrentWindow } = window.__TAURI__.window;
+const { invoke, hideWindow } = window.tiaotiao;
 
 document.getElementById('restore').addEventListener('click', () => {
   invoke('restore_pet').catch(() => {}).finally(() => {
-    getCurrentWindow().hide().catch(() => {});
+    hideWindow().catch(() => {});
   });
 });

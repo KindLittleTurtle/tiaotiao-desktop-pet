@@ -1,5 +1,4 @@
-const { invoke } = window.__TAURI__.core;
-const { listen } = window.__TAURI__.event;
+const { invoke, listen, hideWindow } = window.tiaotiao;
 const $ = (id) => document.getElementById(id);
 let settings = null;
 
@@ -177,7 +176,7 @@ $('testWebSearch').addEventListener('click', async () => {
     status.textContent = error?.message || String(error);
   }
 });
-$('close').addEventListener('click', () => window.__TAURI__.window.getCurrentWindow().hide());
+$('close').addEventListener('click', () => hideWindow());
 $('save').addEventListener('click', async () => {
   const typedKey = $('apiKey').value.trim();
   $('status').textContent = '正在保存…';

@@ -1,6 +1,6 @@
 {
   "name": "tiaotiao-desktop-pet",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "跳跳公主桌面宠物",
   "author": "KindLittleTurtle <469918991@qq.com>",
   "homepage": "https://github.com/KindLittleTurtle/tiaotiao-desktop-pet",
@@ -14,6 +14,7 @@
     "start": "electron . --no-sandbox --enable-logging",
     "test": "node --test scripts/*.test.js",
     "test:ui": "node scripts/verify-ui.mjs",
+    "test:chat": "node scripts/verify-chat.mjs",
     "assets:build": "python tools/split_jump_assets.py && python scripts/build-icons.py",
     "dist:win": "electron-builder --win nsis zip --x64 --publish never",
     "dist:mac": "electron-builder --mac dmg zip --publish never",
@@ -43,8 +44,10 @@
     "files": [
       "runtime/electron/**/*",
       "ui/**/*",
-      "assets/**/*",
-      "docs/**/*",
+      "!ui/_verify*.html",
+      "assets/pet.json",
+      "assets/character.md",
+      "assets/character-brief.md",
       "build/icon.ico",
       "build/icon.png",
       "build/tray.png",
@@ -69,6 +72,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
+      "include": "build/installer.nsh",
       "license": "build/install-notice.html",
       "shortcutName": "跳跳公主桌宠"
     },
